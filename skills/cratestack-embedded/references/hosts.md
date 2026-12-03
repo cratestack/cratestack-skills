@@ -38,7 +38,7 @@ rust_output: native/src/frb_generated.rs
 Things that bite:
 
 - **Flatten types at the FFI boundary.** `String`, `Vec<T>`, primitives and plain
-  `#[derive(Clone)]` structs cross cleanly. `Uuid` and `DateTime<Utc>` must
+  `#[derive(Clone)]` structs cross cleanly. `Uuid` and `cratestack::DateTime` must
   become strings or ints.
 - **`mod frb_generated;` must come after inner attributes** in `native/src/lib.rs`.
   The codegen injects it at the very top, which Rust rejects.
