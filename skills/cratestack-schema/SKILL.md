@@ -119,7 +119,7 @@ instead: that loses the `CHECK`, the typed client enums and the filter's named-v
 validation. For a closed set, use an `enum` rather than a `String`. Renaming or removing a variant
 breaks the wire. On 0.16.0 and earlier `cratestack diff` does not report it; *(since 0.17.0)* it
 does, and adding a variant to an enum responses carry is breaking too (see
-[cratestack-cli](../cratestack-cli/SKILL.md)). `DateTime` is `TIMESTAMPTZ` in Postgres but RFC 3339 **text** on both codecs; `Uuid`
+[cratestack-cli](../cratestack-cli/SKILL.md)). `DateTime` is `TIMESTAMPTZ` in Postgres but RFC 3339 **text** on both codecs; in Rust it is `cratestack::DateTime` over `jiff`, not `chrono` *(unreleased, cratestack#1473)*: `DateTime::now()`, `unix_seconds()`, `jiff::SignedDuration` (`cratestack::jiff`) for durations, and never add `chrono` to the manifest; `Uuid`
 is 16 binary bytes on CBOR; servers also accept text on requests *(since 0.19.6)*. `Bytes`, `Geography` and `Geometry` are a CBOR byte string and a JSON integer array *(since 0.21.0, unreleased on main, cratestack#1425)* (an integer array on CBOR too before 0.21.0). Size levers, ranked: the docs site's "Reducing payload size" guide.
 
 `Page<T>` is return-position only; `PageInput` and `FindMany<T>` are

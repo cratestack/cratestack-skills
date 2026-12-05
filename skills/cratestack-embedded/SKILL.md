@@ -103,7 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let id = uuid::Uuid::new_v4();
     notes.create(CreateNoteInput { id, title: "First note".into(), body: "…".into(),
-                                   pinned: true, createdAt: chrono::Utc::now() }).run()?;
+                                   pinned: true, createdAt: cratestack::DateTime::now() }).run()?;
 
     let fetched = notes.find_unique(id).run()?.expect("exists");
     let all = notes.find_many()
