@@ -18,7 +18,7 @@ When this file and `cratestack check` disagree, the checker is right — report 
 | `@version` | bare | Required `Int`, or `BigInt` *(since 0.15.4)*. At most one per model. Never the PK, never inside `@@id([...])`. |
 | `@computed` | bare or `@computed(params: T?)` | `type` and `model` only. Once per field. **Cannot combine with any other field attribute.** The `?` on `params` is mandatory; `T` must be a declared `type` block. |
 | `@from(Model.field)` | `Model.field`: two identifiers and one dot | View fields only. Provenance documentation that **no generator reads**, so it changes nothing. *(since 0.15.4)* it must name a model and a field the schema declares (the error lists the candidates); through 0.15.3 it was checked by nothing. |
-| `@db_enforce` | bare | Alongside `@range`, `@length` or `@iso4217`, promotes it to a real Postgres `CHECK`. `@db_enforce()` is refused *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*. *(since 0.15.4)* a `model` or `mixin` field with `@db_enforce` and none of those three is an error (`@email @db_enforce` emitted no constraint), and it is refused on a `type` field (no table). Through 0.15.3 nothing checked that a validator was present. |
+| `@db_enforce` | bare | Promotes a validator on the same field to a real Postgres `CHECK`, but **only `@range`, `@length` and `@iso4217` are eligible** (ADR 0004; `crates/cratestack-migrate/src/convert/checks.rs`). `@regex`, `@email` and `@uri` have no SQL form and run in the application only: beside an eligible validator they are skipped without a word (`cratestack check` says `schema OK`, `migrate diff` emits no constraint for them), so a `@regex` is never a database constraint. `@db_enforce()` is refused *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*. *(since 0.15.4)* a `model` or `mixin` field with `@db_enforce` and none of those three is an error (`@email @db_enforce` emitted no constraint), and it is refused on a `type` field (no table). Through 0.15.3 nothing checked that a validator was present. |
 | `@rename(from = "<old_column>")` | exactly `from = "…"`, double quotes | Migration marker, read only by `cratestack migrate` — see `cratestack-migrations`. The value is the old SQL column name (a camelCase name is snake-cased first). *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*: any other form (`@rename(from: "x")`, `@rename("x")`, `@rename()`, bare `@rename`, text after its `)`) is refused, and so are a second `@rename` on the field and a `@rename` on a field of a `view`, `type` or `auth` block or on a relation field. On 0.14.0 each of those checked as `schema OK` and the migrator read no marker: the next migration dropped the column and added a new one, losing its data. |
 | `@length` `@range` `@regex` `@email` `@uri` `@iso4217` | see below | Validators. |
 
@@ -106,12 +106,12 @@ field position rejects them.
 
 | Attribute | Arguments | Valid on | Notes |
 | --- | --- | --- | --- |
-| `@length(min: N, max: N)` | both optional, non-negative | `String`, `Bytes` | `min <= max` enforced. |
-| `@range(min: N, max: N)` | both optional, signed | `Int`, `Decimal`, and `BigInt` *(since 0.15.4; bounds parse as `i64`)* | `min <= max` enforced. |
-| `@regex("pattern")` | one quoted string | `String` | **Compiled at parse time** — an invalid regex fails `cratestack check`. The argument is a `.cstack` string literal, so escape backslashes: `@regex("^\\+[0-9]+$")` is the regex `^\+[0-9]+$`. A bare `"\d"` is a schema error (write `"\\d"`); `[+]` needs no escaping. *(Unescaping since the cratestack#1314 fix; older releases passed the text through raw.)* |
-| `@email` | bare | `String` | |
-| `@uri` | bare | `String` | |
-| `@iso4217` | bare | `String` | |
+| `@length(min: N, max: N)` | both optional, non-negative | `String`, `Bytes` | `min <= max` enforced. `@db_enforce`-eligible. |
+| `@range(min: N, max: N)` | both optional, signed | `Int`, `Decimal`, and `BigInt` *(since 0.15.4; bounds parse as `i64`)* | `min <= max` enforced. `@db_enforce`-eligible. |
+| `@regex("pattern")` | one quoted string | `String` | **Never a `CHECK`: `@db_enforce` skips it** (only `@range`, `@length`, `@iso4217` are eligible). **Compiled at parse time** — an invalid regex fails `cratestack check`. The argument is a `.cstack` string literal, so escape backslashes: `@regex("^\\+[0-9]+$")` is the regex `^\+[0-9]+$`. A bare `"\d"` is a schema error (write `"\\d"`); `[+]` needs no escaping. *(Unescaping since the cratestack#1314 fix; older releases passed the text through raw.)* |
+| `@email` | bare | `String` | Not `@db_enforce`-eligible: application-only. |
+| `@uri` | bare | `String` | Not `@db_enforce`-eligible: application-only. |
+| `@iso4217` | bare | `String` | `@db_enforce`-eligible. |
 
 **Where validators are accepted and type-checked.** Through 0.15.3, type-checking ran only on
 `model` fields and a validator on a `type`, `mixin`, `view` or `auth` field was accepted and

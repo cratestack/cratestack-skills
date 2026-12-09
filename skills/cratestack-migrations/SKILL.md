@@ -237,9 +237,12 @@ function anywhere: irreversible-by-default is the deliberate banking posture.
 
 `cratestack-sqlx` does not read a migrations directory, and the CLI does not
 apply. The glue is in `cratestack-service`, under its default-on `postgres`
-feature: `migrations_from_dir(&include_dir!(…))` loads an embedded
+feature, in the `cratestack_service::migrations` module (not the crate root):
+`migrations::migrations_from_dir(&include_dir!(…))` loads an embedded
 `migrations/postgres` tree (an `up.pre.sql` that is only comments counts as
-absent), and `run_migrations(database_url, &migrations)` calls `apply_pending`.
+absent), and `migrations::run_migrations(database_url, &migrations)` calls `apply_pending`.
+Import both with `use cratestack_service::migrations::{migrations_from_dir, run_migrations};`
+(`use cratestack_service::migrations_from_dir` does not compile).
 Without that crate, the glue is yours.
 
 ## SQLite
