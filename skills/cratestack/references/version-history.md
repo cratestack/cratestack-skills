@@ -106,6 +106,12 @@ each step's breaking changes assume the one before:
 When something lands on `main` and not in a release, mark it *(unreleased on main)* and list it here; when the
 release is cut, move each item under its release heading.
 
+- **sqlx's TLS backend is a choice: `tls-ring` or `tls-aws-lc-rs`** (cratestack#334, second step)
+  *(unreleased on main)*. New features on `cratestack-sqlx`, forwarded by `cratestack-pg`, `cratestack-service`
+  and `cratestack-outbox`, `tls-ring` on by default (no change with default features). **Breaking for
+  `default-features = false` with `postgres`:** name one, or `cratestack-sqlx` is a `compile_error!` (never a
+  plain-text fallback). Both on compiles; sqlx then uses `ring`. `crypto-aws-lc-rs` still refuses to compile:
+  `cratestack-client-rust` still selects `ring`. Owner: `cratestack-troubleshooting` (the error).
 - **Database errors keep table, column and schema; log-safe accessors** (a24-context#745, cratestack#1429)
   *(since 0.21.0, unreleased on main)*. New `CratestackError::db_table()`, `db_column()`, `db_schema()`,
   `db_message()` beside `db_sqlstate()` / `db_constraint()`, reading `DatabaseTyped` and `ConflictTyped`.
