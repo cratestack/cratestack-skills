@@ -68,14 +68,28 @@ resolves `mod` declarations regardless of `#[cfg]` — use `just fmt-check`.
 
 **A `compile_error!` on `--all-features`.** Never pass `--all-features`. Note the
 *reason* has changed: it used to be the two mutually exclusive `decimal-*`
-backends, which are now additive and may both be selected. Today the workspace
-has exactly one `compile_error!`, in `cratestack-pg`'s `crypto-aws-lc-rs` — an
-empty feature that exists solely to hard-fail, because it used to return `Ok(())`
-without installing any crypto provider. It also turns on
+backends, which are now additive and may both be selected. Today the one
+`compile_error!` that `--all-features` trips is `cratestack-pg`'s
+`crypto-aws-lc-rs` — an empty feature that exists solely to hard-fail, because it
+used to return `Ok(())` without installing any crypto provider. (The workspace has
+a second one, `cratestack-sqlx`'s missing TLS backend *(unreleased on main)*, but
+it fires when a feature is **off**, so `--all-features` never trips it; see the
+next entry.) `--all-features` also turns on
 `cratestack-client-flutter`'s `frb-glue`, whose `mod frb_generated;` is the same
 uncommitted glue (E0583) — a framework crate, so `--exclude` cannot help. Several
 places in the repo still give the old rationale. To exercise the non-default decimal backend use
 `--features decimal-bigdecimal --no-default-features` scoped with `-p`.
+
+**`cratestack-sqlx needs a TLS backend for Postgres`** *(unreleased on main,
+cratestack#334)*. sqlx's Postgres TLS backend is a Cargo feature now: `tls-ring`
+(default) or `tls-aws-lc-rs`, on `cratestack-sqlx` and forwarded by `cratestack-pg`,
+`cratestack-service` and `cratestack-outbox`. A `default-features = false`
+dependency that keeps `postgres` and names neither gets this error instead of a sqlx
+that falls back to plain text under `sslmode=prefer`. Add `tls-ring` (what default
+features had) or `tls-aws-lc-rs`. Both on compiles, and sqlx then uses `ring`.
+`tls-aws-lc-rs` alone keeps `ring` out of `cratestack-sqlx`'s graph, but
+`cratestack-pg` still links it through `cratestack-client-rust`, and
+`crypto-aws-lc-rs` still refuses to compile.
 
 **`pkg-config` failing on `javascriptcoregtk-4.1` or `libsoup-3.0`, Linux only.**
 The workspace has no `default-members`, so any `--workspace` build pulls in the
