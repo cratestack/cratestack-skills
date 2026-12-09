@@ -240,9 +240,11 @@ are unchanged. **A database ahead of the binary is refused**: an id in `cratesta
 makes `apply_pending` apply nothing and return `PreconditionFailed` with `details.code` `migration_database_ahead`
 (`DATABASE_AHEAD_CODE`) and `details.unknown_ids`; `status()` reports it as the new `MigrationStatus::Ahead` after the local
 entries (an exhaustive `match` needs an arm). A database whose applied migration file was deleted is refused too.
-**Open question, not verified by running:** `migrate baseline` records a synthetic `<timestamp>_baseline` row and writes no
-migration file, and the PR has no exemption for it, so `apply_pending` with only post-baseline migrations looks as if it would be
-refused on a baselined database. Check on the build you target before telling a user to baseline then apply.
+**The baseline row is exempt** (`crates/cratestack-sqlx/src/migrations.rs`): `migrate baseline` records
+`<timestamp>_baseline` with a description starting `baseline:` and ships no file; `is_baseline_row(id, description)` is true only when
+**both** match (`BASELINE_ID_SUFFIX`, `BASELINE_DESCRIPTION_PREFIX`; the CLI builds the id with `baseline_migration_id`), `status()` omits
+it and it is never `Ahead`, so baseline then `apply_pending` with post-baseline migrations works. A `_baseline` id with another
+description is still refused.
 
 `Migration.down` is recorded and **never executed**. There is no rollback
 function anywhere: irreversible-by-default is the deliberate banking posture.

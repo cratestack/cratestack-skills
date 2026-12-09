@@ -304,8 +304,7 @@ Add the `part` line to the root; that edit is also what triggers the rebuild.
 **`apply_pending` returns `PreconditionFailed` with code `migration_database_ahead`, or `status` shows `MigrationStatus::Ahead`** *(unreleased on main, cratestack#1519)*.
 `cratestack_migrations` holds an id this binary does not ship: a newer build already migrated the database, or an applied
 migration's file was deleted. Nothing was applied; `details.unknown_ids` names the ids. Ship the newer binary or restore the
-file; do not edit the table to make it pass. A migrate-baselined database holds a `<timestamp>_baseline` row no file ships,
-which by reading the PR's code would hit this too (not run; see `cratestack-migrations`). An exhaustive `match` on
+file; do not edit the table to make it pass. The `migrate baseline` row (`_baseline` id plus `baseline:` description) is exempt; a `_baseline` id with another description is refused. An exhaustive `match` on
 `MigrationStatus` needs an `Ahead` arm. A second `apply_pending` that seems hung is waiting on the apply lock
 (`MIGRATION_LOCK_KEY`, see `pg_locks` with `locktype = 'advisory'`); there is no timeout.
 
