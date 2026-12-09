@@ -121,6 +121,22 @@ release is cut, move each item under its release heading.
   idempotency store, audit bootstrap and view refresh now keep their SQLSTATE (a lost connection is
   `Unavailable` 503). Owner: `cratestack-server` ("Reading a database error"), with
   `cratestack-troubleshooting`.
+- **Domain errors: an application's own status and body, on every transport** (framework PR not yet
+  numbered) *(unreleased on main, after 0.23.1)*. **Additive.** New `cratestack_core::DomainError`
+  (`new(status, code, content_type, body)`, `json(status, code, body)`, `with_header(name, value)`,
+  `into_error()`), all checked, failing with the `#[non_exhaustive]` `DomainErrorInvalid`; the variant
+  `CratestackError::Domain`, `CratestackError::domain_error()`, `RpcErrorBody::domain_error()`,
+  `CratestackErrorResponse::domain_error()`, `rpc_code_for_status(u16)`, and `DOMAIN_ERROR_HEADER`,
+  `DOMAIN_ERROR_MEMBER`, `MAX_DOMAIN_ERROR_BODY_BYTES` (64 KiB). REST answers the status, `Content-Type` and
+  body byte for byte with `cratestack-domain-error: <code>` and no envelope or negotiation (a browser needs
+  `Access-Control-Expose-Headers: Cratestack-Domain-Error`); RPC unary, batch frames, stream and subscription
+  errors and MCP carry a `domainError` member, the RPC `code` derived from the status. Clients: Rust
+  `ClientError::Domain` / `RpcClientError::Domain`; TypeScript `.domain` and `domainErrorOf`; Dart
+  `domainError` getters and `CratestackRestException.rawBody`. Idempotency replays it; nothing logs the body.
+  Limits: UTF-8 only, extra headers on REST and RPC unary only, no decode in the Rust `@stream` pump. A
+  subscription refused at open gets the member, not the raw REST answer. Owner: `cratestack-server` ("Returning an application's own
+  error" and `references/domain-errors.md`), with `cratestack-clients`, `cratestack-rpc`, `cratestack-mcp`
+  and `cratestack-troubleshooting`.
 - **`Bytes`, `Geography` and `Geometry` are CBOR byte strings** (cratestack#1425) *(since 0.21.0, unreleased on main)*.
   **Breaking on the wire, CBOR only; upgrade readers first, no switch.** Generated models, `type` blocks,
   procedure `Args`, CRUD inputs and patch shapes (Rust client), `/rpc/batch` frames and CBOR socket items write

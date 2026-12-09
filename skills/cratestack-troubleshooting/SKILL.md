@@ -325,6 +325,26 @@ use `DbErrorInfo::new(..).with_*`. A migration, idempotency or audit-bootstrap f
 `Database` 500 is now typed with its SQLSTATE, and a lost connection there is `Unavailable` 503. Full
 detail: `cratestack-server` ("Reading a database error").
 
+**`DomainError::new` / `json` / `with_header` returns `Err(DomainErrorInvalid::…)`** *(unreleased on main)*.
+The server-side `DomainError` checks everything at construction and never truncates: `Status(n)` is a status
+outside 400..=599; `Code` is a code that is empty, over 128 characters or has a character outside
+`A-Z a-z 0-9 _ . : -` (no spaces, no non-ASCII); `ContentType` is a content type that is not a printable
+`type/subtype` of at most 255 characters; `BodyTooLarge` is a body over 64 KiB; `BodyNotUtf8` is a binary
+body (out of scope: encode it as text yourself); `Header(name)` is an invalid name, a value outside printable
+ASCII and tab, or a reserved name (`Content-Type`, `Content-Length`, `Transfer-Encoding`, the hop-by-hop
+headers, `cratestack-domain-error`). Set the content type through `new`, not `with_header`. These are your
+code's errors, not a client's: an `.expect(..)` on them panics the handler. See `cratestack-server`.
+
+**A REST error body is not the `{code, message}` envelope, a browser client sees no `domain`, or a
+`Retry-After` is missing** *(unreleased on main)*. An answer with a `cratestack-domain-error` header is a
+`DomainError`: the body is the application's, in its own content type, whatever `Accept` asked for. That is
+by design. A cross-origin browser cannot read the marker unless the server sends
+`Access-Control-Expose-Headers: Cratestack-Domain-Error`, so the TypeScript REST client reads it as a plain
+`CratestackHttpError` without `domain`. Extra headers ride on REST and RPC unary answers only, never on a
+batch frame, a stream's final item or a subscription refused at open. A Rust `@stream` call that ends with a
+codec error where the server returned a domain error is the known limit: the Rust pump decodes no tag-48900
+error item. Full table: `cratestack-server` (`references/domain-errors.md`).
+
 **A decode fails with "nesting too deep (maximum depth is 128)", or a JS `RangeError` with that
 message** *(since 0.19.4, cratestack#1315)*. The CBOR input nests more than 128 levels (arrays, maps
 and tags, definite or indefinite). On 0.19.3 and earlier there is no limit and a hostile body

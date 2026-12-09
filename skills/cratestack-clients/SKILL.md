@@ -267,6 +267,8 @@ ProviderScope(overrides: [
   challenges. On 0.17.0 and earlier the Dart RPC `RpcErrorBody` drops the members (only the raw
   REST `body` keeps them) and no client exposes the challenges. Rust patterns that list every
   field of `ClientError::Remote` or `RpcRemoteError` without `..` need one.
+  An application's own error (a server `DomainError`, *unreleased on main*) is not a refusal and not
+  `Remote` in Rust: see "Domain errors" under "The wire contract" below.
 - **A step-up refusal** *(since 0.17.1, cratestack#1244, ADR 0022)*. An operation that needs a
   fresher or stronger authentication (a procedure's `@authn`, see `cratestack-policy-auth`) is
   refused with 401 / RPC `unauthenticated` plus the `extra` member
@@ -691,6 +693,39 @@ Servers have accepted both forms since 0.8.15 (cratestack#783). **Not changed:**
 out of scope. A hand-written decoder that accepts only an array breaks; a `Vec<u8>` field you write yourself keeps
 serde's default, so add `#[serde(serialize_with = "cratestack::serialize_bytes_shape")]` to write the new form and
 `#[serde(deserialize_with = "cratestack::deserialize_bytes")]` to read both.
+
+### Domain errors: an application's own status and body *(unreleased on main)*
+
+A server can answer with a `DomainError` (see `cratestack-server`): its own 4xx/5xx status, its own
+code, and a UTF-8 body in its own content type. **REST sends that body raw**, marked by the header
+`cratestack-domain-error: <code>`, with no `{code, message}` envelope; RPC, batch frames, stream and
+subscription errors carry it as a `domainError` member (`{status, code, contentType, body}`) of the
+usual error body, whose `code` is derived from the status. Every generated client reads it typed,
+the body exactly as sent. Branch on the domain error's `code`, then parse `body` by `contentType`:
+
+| Client | Read it | Type |
+| --- | --- | --- |
+| Rust | `ClientError::Domain(_)` / `RpcClientError::Domain(_)`; `error.domain_error()` on both. Subscription `err` frames are `ClientError::Domain`. FFI: `code: Remote` with `remote_body` the exact bytes | `cratestack::DomainError` (`status()`, `code()`, `content_type()`, `body()`, `body_bytes()`) |
+| TypeScript | `.domain` on `CratestackHttpError`, `CratestackRpcError`, `CratestackRpcStreamError`, `CratestackSubscriptionError`; `domainErrorOf(error)` (REST runtime: `CratestackHttpError` only; RPC runtime: the two RPC errors and a batch frame's plain `error` body; never the subscription error) | `CratestackDomainError` `{status, code, contentType, body}` |
+| Dart | `domainError` on `CratestackRestException`, `CratestackRpcException`, `RpcErrorBody`, `CratestackSubscriptionException`; `CratestackRestException.rawBody` holds the bytes as received | `CratestackDomainError` |
+
+```ts
+// A sketch; the generated smoke in crates/cratestack-client-typescript/tests/domain_error.rs reads domainErrorOf(error)?.code
+const domain = domainErrorOf(error);   // undefined for any other error
+if (domain?.contentType === "application/json") JSON.parse(domain.body);
+```
+
+- **Browsers:** the TypeScript REST client sees the marker only when the server sends
+  `Access-Control-Expose-Headers: Cratestack-Domain-Error`. Without it a cross-origin REST domain
+  error is a plain `CratestackHttpError` with no `domain`.
+- **Rust `@stream`:** the pump does not decode the terminal tag-48900 item for any error, so a
+  domain error there arrives as a codec error. TypeScript and Dart read it.
+- Nothing prints the body: Rust `Display` is `remote domain error <status> <code>`, Dart
+  `toString()` shows status and code.
+- Dart, related: a socket `err` frame whose `code` is not a string now reads as `unknown` instead of
+  throwing a `TypeError`.
+
+Full table per transport: [cratestack-server's domain-errors reference](../cratestack-server/references/domain-errors.md).
 
 ### `BigInt` is a string on the wire *(since 0.15.4, ADR 0019 D2, D3)*
 
