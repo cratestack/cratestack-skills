@@ -101,6 +101,34 @@ dropped from the RPC surface entirely** — auth flows through
 `with_request_authorizer`. The RPC `Client` gains `rpc()` and `batch()` (both
 have `runtime()`).
 
+**Streamed calls on the REST client** *(unreleased on main, cratestack#1525, closes #999)*. Under REST, every
+list-returning procedure (a `@stream` one or a plain `T[]`, computed-bearing items included) gets
+`ProceduresClient::<procedure>_streamed(&args, headers)` beside the buffered `<procedure>`. It returns
+`Result<ClientStream<Item>, ClientError>`; `ClientStream<O>` (exported from `cratestack-client-rust`) is an alias
+for `tokio::sync::mpsc::Receiver<Result<O, ClientError>>`, the REST twin of `RpcStream`. It calls the runtime's
+existing `CratestackClient::post_list_streamed`. Source: `crates/cratestack-macros/src/client/rest/procedure.rs`;
+test `crates/cratestack-api/tests/rest_client_streamed.rs`.
+
+```rust
+let mut items = client.procedures().ticks_streamed(&args, &[]).await?;
+while let Some(item) = items.recv().await {
+    let item = item?; // an Err is the last item
+}
+```
+
+- A `@stream` procedure is streamed as `application/cbor-seq` from the server: the first item arrives while the
+  handler is still running (the test parks the handler after item 0).
+- A plain `T[]` procedure is answered with a buffered body, which the client reads in full and replays item by item.
+  Same API, **no time-to-first-byte gain**; add `@stream` to get one.
+- A call that cannot open (nothing listening) is an `Err` from the `await`, not an empty stream. A failure after
+  it opens is a terminal `Err` item.
+- A unary procedure has no `_streamed` sibling. **Not** on the `client::Procedures` trait or `FakeProcedures`,
+  which keep only the plain calls. RPC is unchanged (`call_streaming`).
+- **Collision:** a procedure named `<x>_streamed` next to `<x>` collides with the generated method; nothing
+  guards against it. Rename one.
+- Envelope: the section below says `*_streamed` calls are `EnvelopeError::StreamsUnsupported`. Not re-tested for the
+  generated method, which calls `post_list_streamed`.
+
 **Auth is an async trait** so an OAuth2 client-credentials provider can refresh
 on a cache miss:
 

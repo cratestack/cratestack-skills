@@ -364,6 +364,10 @@ the incremental guarantee is scoped to `application/cbor-seq`.
 `@stream` is rejected on a `query` block, and rejected when the item type carries
 `@computed` fields.
 
+*(unreleased on main, cratestack#1525)* The generated Rust **REST** client reads a list procedure through
+`<procedure>_streamed` (`ClientStream<Item>`); the RPC client's `call_streaming` is unchanged. See
+`cratestack-clients`.
+
 ## Client-side batching — `@cratestack/link-batch`
 
 `createBatchLink(options)` returns an `RpcLink`, so it composes with logger and
