@@ -68,14 +68,28 @@ resolves `mod` declarations regardless of `#[cfg]` — use `just fmt-check`.
 
 **A `compile_error!` on `--all-features`.** Never pass `--all-features`. Note the
 *reason* has changed: it used to be the two mutually exclusive `decimal-*`
-backends, which are now additive and may both be selected. Today the workspace
-has exactly one `compile_error!`, in `cratestack-pg`'s `crypto-aws-lc-rs` — an
-empty feature that exists solely to hard-fail, because it used to return `Ok(())`
-without installing any crypto provider. It also turns on
+backends, which are now additive and may both be selected. Today the one
+`compile_error!` that `--all-features` trips is `cratestack-pg`'s
+`crypto-aws-lc-rs` — an empty feature that exists solely to hard-fail, because it
+used to return `Ok(())` without installing any crypto provider. (The workspace has
+a second one, `cratestack-sqlx`'s missing TLS backend *(unreleased on main)*, but
+it fires when a feature is **off**, so `--all-features` never trips it; see the
+next entry.) `--all-features` also turns on
 `cratestack-client-flutter`'s `frb-glue`, whose `mod frb_generated;` is the same
 uncommitted glue (E0583) — a framework crate, so `--exclude` cannot help. Several
 places in the repo still give the old rationale. To exercise the non-default decimal backend use
 `--features decimal-bigdecimal --no-default-features` scoped with `-p`.
+
+**`cratestack-sqlx needs a TLS backend for Postgres`** *(unreleased on main,
+cratestack#334)*. sqlx's Postgres TLS backend is a Cargo feature now: `tls-ring`
+(default) or `tls-aws-lc-rs`, on `cratestack-sqlx` and forwarded by `cratestack-pg`,
+`cratestack-service` and `cratestack-outbox`. A `default-features = false`
+dependency that keeps `postgres` and names neither gets this error instead of a sqlx
+that falls back to plain text under `sslmode=prefer`. Add `tls-ring` (what default
+features had) or `tls-aws-lc-rs`. Both on compiles, and sqlx then uses `ring`.
+`tls-aws-lc-rs` alone keeps `ring` out of `cratestack-sqlx`'s graph, but
+`cratestack-pg` still links it through `cratestack-client-rust`, and
+`crypto-aws-lc-rs` still refuses to compile.
 
 **`pkg-config` failing on `javascriptcoregtk-4.1` or `libsoup-3.0`, Linux only.**
 The workspace has no `default-members`, so any `--workspace` build pulls in the
@@ -321,6 +335,26 @@ were dropped. A struct literal of `DbErrorInfo` failing to compile on 0.21.0 is 
 use `DbErrorInfo::new(..).with_*`. A migration, idempotency or audit-bootstrap failure that was a bare
 `Database` 500 is now typed with its SQLSTATE, and a lost connection there is `Unavailable` 503. Full
 detail: `cratestack-server` ("Reading a database error").
+
+**`DomainError::new` / `json` / `with_header` returns `Err(DomainErrorInvalid::…)`** *(unreleased on main)*.
+The server-side `DomainError` checks everything at construction and never truncates: `Status(n)` is a status
+outside 400..=599; `Code` is a code that is empty, over 128 characters or has a character outside
+`A-Z a-z 0-9 _ . : -` (no spaces, no non-ASCII); `ContentType` is a content type that is not a printable
+`type/subtype` of at most 255 characters; `BodyTooLarge` is a body over 64 KiB; `BodyNotUtf8` is a binary
+body (out of scope: encode it as text yourself); `Header(name)` is an invalid name, a value outside printable
+ASCII and tab, or a reserved name (`Content-Type`, `Content-Length`, `Transfer-Encoding`, the hop-by-hop
+headers, `cratestack-domain-error`). Set the content type through `new`, not `with_header`. These are your
+code's errors, not a client's: an `.expect(..)` on them panics the handler. See `cratestack-server`.
+
+**A REST error body is not the `{code, message}` envelope, a browser client sees no `domain`, or a
+`Retry-After` is missing** *(unreleased on main)*. An answer with a `cratestack-domain-error` header is a
+`DomainError`: the body is the application's, in its own content type, whatever `Accept` asked for. That is
+by design. A cross-origin browser cannot read the marker unless the server sends
+`Access-Control-Expose-Headers: Cratestack-Domain-Error`, so the TypeScript REST client reads it as a plain
+`CratestackHttpError` without `domain`. Extra headers ride on REST and RPC unary answers only, never on a
+batch frame, a stream's final item or a subscription refused at open. A Rust `@stream` call that ends with a
+codec error where the server returned a domain error is the known limit: the Rust pump decodes no tag-48900
+error item. Full table: `cratestack-server` (`references/domain-errors.md`).
 
 **A decode fails with "nesting too deep (maximum depth is 128)", or a JS `RangeError` with that
 message** *(since 0.19.4, cratestack#1315)*. The CBOR input nests more than 128 levels (arrays, maps

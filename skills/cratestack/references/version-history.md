@@ -106,6 +106,12 @@ each step's breaking changes assume the one before:
 When something lands on `main` and not in a release, mark it *(unreleased on main)* and list it here; when the
 release is cut, move each item under its release heading.
 
+- **sqlx's TLS backend is a choice: `tls-ring` or `tls-aws-lc-rs`** (cratestack#334, second step)
+  *(unreleased on main)*. New features on `cratestack-sqlx`, forwarded by `cratestack-pg`, `cratestack-service`
+  and `cratestack-outbox`, `tls-ring` on by default (no change with default features). **Breaking for
+  `default-features = false` with `postgres`:** name one, or `cratestack-sqlx` is a `compile_error!` (never a
+  plain-text fallback). Both on compiles; sqlx then uses `ring`. `crypto-aws-lc-rs` still refuses to compile:
+  `cratestack-client-rust` still selects `ring`. Owner: `cratestack-troubleshooting` (the error).
 - **Database errors keep table, column and schema; log-safe accessors** (a24-context#745, cratestack#1429)
   *(since 0.21.0, unreleased on main)*. New `CratestackError::db_table()`, `db_column()`, `db_schema()`,
   `db_message()` beside `db_sqlstate()` / `db_constraint()`, reading `DatabaseTyped` and `ConflictTyped`.
@@ -115,6 +121,22 @@ release is cut, move each item under its release heading.
   idempotency store, audit bootstrap and view refresh now keep their SQLSTATE (a lost connection is
   `Unavailable` 503). Owner: `cratestack-server` ("Reading a database error"), with
   `cratestack-troubleshooting`.
+- **Domain errors: an application's own status and body, on every transport** (framework PR not yet
+  numbered) *(unreleased on main, after 0.23.1)*. **Additive.** New `cratestack_core::DomainError`
+  (`new(status, code, content_type, body)`, `json(status, code, body)`, `with_header(name, value)`,
+  `into_error()`), all checked, failing with the `#[non_exhaustive]` `DomainErrorInvalid`; the variant
+  `CratestackError::Domain`, `CratestackError::domain_error()`, `RpcErrorBody::domain_error()`,
+  `CratestackErrorResponse::domain_error()`, `rpc_code_for_status(u16)`, and `DOMAIN_ERROR_HEADER`,
+  `DOMAIN_ERROR_MEMBER`, `MAX_DOMAIN_ERROR_BODY_BYTES` (64 KiB). REST answers the status, `Content-Type` and
+  body byte for byte with `cratestack-domain-error: <code>` and no envelope or negotiation (a browser needs
+  `Access-Control-Expose-Headers: Cratestack-Domain-Error`); RPC unary, batch frames, stream and subscription
+  errors and MCP carry a `domainError` member, the RPC `code` derived from the status. Clients: Rust
+  `ClientError::Domain` / `RpcClientError::Domain`; TypeScript `.domain` and `domainErrorOf`; Dart
+  `domainError` getters and `CratestackRestException.rawBody`. Idempotency replays it; nothing logs the body.
+  Limits: UTF-8 only, extra headers on REST and RPC unary only, no decode in the Rust `@stream` pump. A
+  subscription refused at open gets the member, not the raw REST answer. Owner: `cratestack-server` ("Returning an application's own
+  error" and `references/domain-errors.md`), with `cratestack-clients`, `cratestack-rpc`, `cratestack-mcp`
+  and `cratestack-troubleshooting`.
 - **`Display` / `Debug` of a database error no longer print the driver message** (cratestack#1445, PR #1515)
   *(unreleased on main)*. `DatabaseTyped` / `DbErrorInfo` print `database: sqlstate X, constraint Y, table Z`, `Debug` shows
   `detail` as `<redacted>`; read the message with `db_message()` / `detail()`. Behaviour change to log text only. Owner:

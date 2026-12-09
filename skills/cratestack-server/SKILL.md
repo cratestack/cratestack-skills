@@ -1,6 +1,6 @@
 ---
 name: cratestack-server
-description: Building a CrateStack HTTP server — include_server_schema! with db = Postgres or db = None, the generated Cratestack runtime and Axum routers, AuthProvider wiring, the REST query-parameter contract, error envelope, codecs, events and the transactional outbox, idempotency and rate-limit layers, and the signed-transport EnvelopeLayer (envelope / cose features, COSE-signed requests, envelope_layer). Load when working in a crate that depends on package = "cratestack-pg" or "cratestack-api", or when a question concerns generated routes, 403/404/422 behaviour, list filters, or router() arguments.
+description: Building a CrateStack HTTP server — include_server_schema! with db = Postgres or db = None, the generated Cratestack runtime and Axum routers, AuthProvider wiring, the REST query-parameter contract, error envelope and DomainError (an application's own error status and body), codecs, events and the transactional outbox, idempotency and rate-limit layers, and the signed-transport EnvelopeLayer (envelope / cose features, COSE-signed requests, envelope_layer). Load when working in a crate that depends on package = "cratestack-pg" or "cratestack-api", or when a question concerns generated routes, 403/404/422 behaviour, list filters, or router() arguments.
 ---
 
 # Server (`include_server_schema!`)
@@ -324,7 +324,7 @@ query key. Full rules and when to choose it over offset: [cratestack-data-integr
 { "code": "VALIDATION_ERROR", "message": "…", "details": null }
 ```
 
-Encoded with the same negotiated codec as a success body. This is the REST shape;
+Encoded with the same negotiated codec as a success body (except a `DomainError`, below). This is the REST shape;
 `transport rpc` answers with `RpcErrorBody`'s lowercase codes (`invalid_argument`,
 `not_found`, `permission_denied`, …) instead.
 
@@ -343,6 +343,7 @@ Encoded with the same negotiated codec as a success body. This is the REST shape
 | `TooManyRequests` | `TOO_MANY_REQUESTS` | 429 |
 | `AuthRefused` *(since 0.17.1)* | `UNAUTHORIZED` / `FORBIDDEN` | 401 / 403 — an `AuthRefusal`, see `cratestack-policy-auth` |
 | `Database`, `DatabaseTyped`, `Internal` | `DATABASE_ERROR`, `INTERNAL_ERROR` | 500 |
+| `Domain` *(unreleased on main)* | `DOMAIN_ERROR` | its own, 400–599; on REST the body is the application's, not this envelope (see `DomainError` below) |
 | `Unavailable` | `UNAVAILABLE` | 503 (also, *(since 0.20.2, cratestack#1385)*, the sqlx errors `PoolTimedOut`, `PoolClosed`, `WorkerCrashed`, `Io`; TLS, protocol and decode errors stay `DATABASE_ERROR` 500) |
 
 4xx messages (and `Unavailable`'s 503) are the caller-supplied string, except
@@ -384,6 +385,38 @@ messages `database connection configuration error` / `database TLS error` (still
 which can hold the URL and password, goes to tracing only). The migration runner, idempotency store,
 audit-table bootstrap and materialized-view refresh used `Database(String)` and now keep their SQLSTATE; a
 lost connection there is `Unavailable` (503), a missing row `NotFound` *(since 0.21.0, unreleased on main)*.
+
+**Returning an application's own error: `DomainError`** *(unreleased on main)*. When the error
+**body** is the contract (a proxied upstream's error, a status no variant names such as 410, 413,
+502 or 504), return a `DomainError` instead of a variant. REST answers its status, `Content-Type`
+and body byte for byte, with no envelope and no content negotiation, plus `cratestack-domain-error:
+<code>` and any extra headers. Every other transport (RPC unary, batch frames, stream and
+subscription errors, MCP) carries it as a `domainError` member of its own error body
+(`crates/cratestack-api/tests/domain_errors_support/mod.rs`):
+
+```rust
+"gone" => DomainError::json(410, CODE, BODY)
+    .and_then(|domain| domain.with_header("Retry-After", "120"))
+    .expect("a valid domain error")
+    .into_error(),
+"bad_gateway" => DomainError::new(502, "graph_unreachable", "text/plain", "upstream down")
+    .expect("a valid domain error")
+    .into_error(),
+```
+
+- Every constructor is checked and returns `DomainErrorInvalid` (`#[non_exhaustive]`): status
+  400..=599, code 1..=128 of `A-Z a-z 0-9 _ . : -`, a printable `type/subtype` content type, a
+  **UTF-8** body of at most 64 KiB (`MAX_DOMAIN_ERROR_BODY_BYTES`). `with_header` refuses framing,
+  hop-by-hop and the marker header. No `From` impl: call `into_error()`.
+- `CratestackError::code()` is `"DOMAIN_ERROR"`; the RPC `code` is derived from the status
+  (`cratestack::rpc::rpc_code_for_status`: 410 is `not_found`, 502 is `internal`). `with_details`
+  is ignored on it. `Display`, `Debug` and `detail()` never show the body.
+- Extra headers ride on REST and RPC unary only. A cross-origin browser needs
+  `Access-Control-Expose-Headers: Cratestack-Domain-Error` to see the marker.
+- `IdempotencyLayer` records and replays it byte for byte.
+
+The validation table, the per-transport wire, the client readers and the limits are in
+[references/domain-errors.md](references/domain-errors.md).
 
 **A denied model read is not a 403.** Read policy compiles into the `WHERE`
 clause, so a denied `find_unique` returns `Ok(None)` and the handler turns that

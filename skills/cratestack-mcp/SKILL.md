@@ -204,6 +204,9 @@ records written by 0.13.0 stop replaying and MCP rate-limit buckets start fresh.
   - Bad arguments → an `isError` result naming the field.
   - A policy denial or business error → `isError` with REST's error envelope
     (`{"code":"FORBIDDEN",...}`).
+  - A `DomainError` *(unreleased on main)* → `isError` with the envelope (`"code":"DOMAIN_ERROR"`,
+    the reason phrase as `message`) and a `domainError` member holding the application's status,
+    code, content type and body (`CratestackError::into_response`). Not covered by an MCP test.
   - An unmet `@authn` *(since 0.17.1, cratestack#1244)* → `isError` with REST's step-up
     envelope (`"code":"UNAUTHORIZED"`, `"error":"insufficient_user_authentication"`, its
     `details`), checked after `@allow`/`@deny`; the tool never runs. See
