@@ -346,7 +346,45 @@ update policy's job.
 `UpsertOutcome::{Inserted, Existing}`. It still evaluates the update policy
 against an existing row it will never mutate, so a caller without update
 permission gets 403 rather than the row's contents (the 403 still tells a
-create-authorized caller the key exists).
+create-authorized caller the key exists). It row-locks with `SELECT ... FOR UPDATE`,
+so the database role needs `UPDATE` privilege, and the id must be client-supplied.
+
+### `.insert_if_absent()`: no lock, no UPDATE privilege *(unreleased on main, cratestack#1521, closes #1376)*
+
+For an append-only store (nonce store, idempotency ledger, evidence log) whose role may only `INSERT` and
+`SELECT`, use `db.<model>().insert_if_absent(CreateXInput)` instead of `.upsert(..).do_nothing()`. Same input as
+`.create(..)`; Postgres (plain and `.bind(ctx)`) and `cratestack-rusqlite`. Source:
+`crates/cratestack-sqlx/src/query/write/insert_if_absent.rs`; tests `crates/cratestack-pg/tests/insert_if_absent.rs`
+(the restricted-role test shows `.do_nothing()` failing `permission denied` for the same role).
+
+```rust
+let outcome = db.nonce()
+    .insert_if_absent(CreateNonceInput { token, note })
+    .on_conflict(ConflictTarget::columns(&["token"])) // default: the primary key
+    .run(&ctx).await?;                                // SQLite: .run() / .run_in_tx(&conn)
+match outcome {
+    InsertIfAbsentOutcome::Inserted(row) => {}          // this call inserted it
+    InsertIfAbsentOutcome::Existing(Some(row)) => {}    // already there, untouched
+    InsertIfAbsentOutcome::Existing(None) => {}         // there, but no row handed back
+}
+```
+
+Builder: `.on_conflict(ConflictTarget)`, `.without_read_back()`, `.preview_sql()`, `.run(&ctx)`,
+`.run_in_tx(&mut tx, &ctx)`. Outcome helpers: `was_inserted()`, `inserted()`, `into_record()`. It is one
+`INSERT ... ON CONFLICT (<target>) DO NOTHING RETURNING`, then, only on a conflict, a plain `SELECT` (no
+`FOR UPDATE`) of the existing row, so `INSERT` and `SELECT` privileges suffice. Rules:
+
+- A server-generated id works only with `.on_conflict(ConflictTarget::columns(..))` on another unique column;
+  `ConflictTarget::columns(..)` must match a real unique index.
+- The create policy applies. A `Created` event and an audit entry are written on `Inserted` only.
+- The read-back uses the **read** policy and the soft-delete column, not the update policy. `Existing(None)`
+  means `.without_read_back()`, a row the caller cannot read, a soft-deleted row, or a row deleted in between;
+  do not treat it as "absent".
+- The read-back looks the row up by the target columns, so the input must set them, else a validation error
+  names the column (use `.without_read_back()` when a database default fills the key).
+- Concurrent calls: one `Inserted`, one `Existing`, no error. The read-back is a snapshot, not a lock; use
+  `.do_nothing()` when the answer must hold until commit.
+- The embedded delegate has no policy, audit or outbox. Server-side Rust API only: no REST, RPC or client change.
 
 ## Batches
 

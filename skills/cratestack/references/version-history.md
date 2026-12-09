@@ -137,6 +137,18 @@ release is cut, move each item under its release heading.
   subscription refused at open gets the member, not the raw REST answer. Owner: `cratestack-server` ("Returning an application's own
   error" and `references/domain-errors.md`), with `cratestack-clients`, `cratestack-rpc`, `cratestack-mcp`
   and `cratestack-troubleshooting`.
+- **`insert_if_absent`: lock-free insert-or-read** (cratestack#1376, PR #1521) *(unreleased on main)*. **Additive.**
+  `db.<model>().insert_if_absent(input)` on the Postgres delegates (plain and `.bind(ctx)`) and `cratestack-rusqlite`;
+  `.on_conflict(ConflictTarget)`, `.without_read_back()`, `.preview_sql()`, `.run` / `.run_in_tx`;
+  `InsertIfAbsentOutcome::{Inserted(M), Existing(Option<M>)}`. One `INSERT ... ON CONFLICT DO NOTHING RETURNING`, then a
+  plain `SELECT` on conflict (read policy and soft-delete apply), so `INSERT` + `SELECT` privileges suffice where
+  `.upsert(..).do_nothing()` needs `UPDATE`. Server-side Rust API only. Owner: `cratestack-data-integrity`, with
+  `cratestack-troubleshooting`.
+- **`SubscribeStreamCap`: per-principal cap on concurrent HTTP subscription streams** (cratestack#1424, PR #1520)
+  *(unreleased on main)*. **Additive, off by default.** `router.layer(axum::Extension(SubscribeStreamCap::new(n)))`; over the
+  cap is `resource_exhausted` (429) before any frame, on SSE and cbor-seq, counted per binding (not added to WebSocket or
+  WebTransport). Generated subscribe handlers call `admit_subscribe_stream` / `serve_subscription_admitted`, so a crate must
+  rebuild. Owner: `cratestack-rpc` (`references/subscriptions.md`), with `cratestack-troubleshooting`.
 - **`Bytes`, `Geography` and `Geometry` are CBOR byte strings** (cratestack#1425) *(since 0.21.0, unreleased on main)*.
   **Breaking on the wire, CBOR only; upgrade readers first, no switch.** Generated models, `type` blocks,
   procedure `Args`, CRUD inputs and patch shapes (Rust client), `/rpc/batch` frames and CBOR socket items write
