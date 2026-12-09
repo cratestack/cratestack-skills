@@ -255,8 +255,8 @@ let app = router.layer(axum::Extension(SubscribeStreamCap::new(4))); // an exten
 - The response stream holds the slot, so it frees however the stream ends (server end, error frame, client
   disconnect, revocation, lifetime).
 - Generated code calls `admit_subscribe_stream` and `serve_subscription_admitted`: rebuild the crate against the
-  release that ships it. Not verified: whether the signed `@frames(unsigned)` open route is counted; check
-  `crates/cratestack-macros/src/axum/procedure_subscribe.rs`.
+  release that ships it. A signed `@frames(unsigned)` open is counted too: the `GET` and the signed `POST` to
+  `/rpc/subscribe/{op_id}` both admit through the same generated step.
 
 ## The `application/cbor-seq` binding *(since 0.20.3, cratestack#1001)*
 
