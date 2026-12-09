@@ -92,6 +92,24 @@ codes** — `invalid_argument`, `unauthenticated`, `permission_denied`,
 `invalid_argument` covers five error variants spanning four different HTTP
 statuses, so a client cannot reconstruct the status from the code alone.
 
+**An application's own error** *(unreleased on main)*. A procedure that returns a server
+`DomainError` (see `cratestack-server`) keeps this body and adds one member:
+
+```jsonc
+{ "code": "not_found", "message": "Gone",
+  "domainError": { "status": 410, "code": "window_closed", "contentType": "application/json", "body": "…" } }
+```
+
+`code` is derived from the status (`rpc_code_for_status`: 404/410 `not_found`, 502 `internal`, …),
+`message` is the reason phrase, and `body` is the application's text exactly. A unary answer also
+sends the domain error's status and extra headers (no `cratestack-domain-error` header: that marks
+the raw REST answer only). A batch frame, a `@stream` tag-48900 item and a subscription `err` frame
+carry the member with no headers. A subscription refused at open answers JSON `RpcErrorBody` with
+the member and the domain status (`encode_subscribe_error`), without extra headers. The Rust client
+reads a batch frame's member as `RpcClientError::Domain` instead of synthesising a status from the
+code. Tests: `crates/cratestack-api/tests/domain_errors_rpc.rs`. Clients: `cratestack-clients`;
+full wire table: [cratestack-server's reference](../cratestack-server/references/domain-errors.md).
+
 Since 0.14.1 only (0.14.0 has neither the code nor a working `@isolation`),
 `aborted` is REST's `409 TRANSACTION_ABORTED`: an `@isolation` procedure ran out
 of retries and committed nothing, so resending is expected to succeed. Only that
