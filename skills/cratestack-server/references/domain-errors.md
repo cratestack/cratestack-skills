@@ -74,11 +74,11 @@ The member: `"domainError": {"status": 410, "code": "...", "contentType": "...",
 (`DOMAIN_ERROR_MEMBER`). `body` is one string, never re-serialised. Headers are not in it.
 `AuthRefusal::with_member("domainError", ..)` is ignored, so a refusal cannot forge one.
 
-**Source vs the framework's `docs/domain-errors.md`:** that doc says a subscription gets "the REST
-answer above" before the stream starts. That holds for a REST `@stream` procedure
-(`crates/cratestack-axum/src/transport/encode_sequence.rs`), not for a subscription open, which goes
-through `encode_subscribe_error` (member, JSON, no extra headers, no marker). No test covers a
-refused subscription open with a domain error.
+**A refused subscription open is not raw.** A REST `@stream` procedure refused before it starts gets
+the REST answer (`crates/cratestack-axum/src/transport/encode_sequence.rs`). A subscription open, REST
+or RPC, goes through `encode_subscribe_error`: JSON `RpcErrorBody` with the domain status and the
+member, no extra headers, no marker (pinned by `a_domain_refusal_keeps_its_status_and_member` in
+`crates/cratestack-axum/src/rpc/subscribe_error.rs`).
 
 **CORS:** a cross-origin browser reads `cratestack-domain-error` only with
 `Access-Control-Expose-Headers: Cratestack-Domain-Error`. CrateStack does not set it for you.

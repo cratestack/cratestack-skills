@@ -128,8 +128,7 @@ release is cut, move each item under its release heading.
   `ClientError::Domain` / `RpcClientError::Domain`; TypeScript `.domain` and `domainErrorOf`; Dart
   `domainError` getters and `CratestackRestException.rawBody`. Idempotency replays it; nothing logs the body.
   Limits: UTF-8 only, extra headers on REST and RPC unary only, no decode in the Rust `@stream` pump. A
-  subscription refused at open gets the member, not the raw REST answer (source; the framework's
-  `docs/domain-errors.md` says otherwise). Owner: `cratestack-server` ("Returning an application's own
+  subscription refused at open gets the member, not the raw REST answer. Owner: `cratestack-server` ("Returning an application's own
   error" and `references/domain-errors.md`), with `cratestack-clients`, `cratestack-rpc`, `cratestack-mcp`
   and `cratestack-troubleshooting`.
 - **`Bytes`, `Geography` and `Geometry` are CBOR byte strings** (cratestack#1425) *(since 0.21.0, unreleased on main)*.
