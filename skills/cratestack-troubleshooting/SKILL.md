@@ -301,8 +301,20 @@ Add the `part` line to the root; that edit is also what triggers the rebuild.
 
 ## Runtime behaviour that looks like a bug and is not
 
+**`apply_pending` returns `PreconditionFailed` with code `migration_database_ahead`, or `status` shows `MigrationStatus::Ahead`** *(unreleased on main, cratestack#1519)*.
+`cratestack_migrations` holds an id this binary does not ship: a newer build already migrated the database, or an applied
+migration's file was deleted. Nothing was applied; `details.unknown_ids` names the ids. Ship the newer binary or restore the
+file; do not edit the table to make it pass. A migrate-baselined database holds a `<timestamp>_baseline` row no file ships,
+which by reading the PR's code would hit this too (not run; see `cratestack-migrations`). An exhaustive `match` on
+`MigrationStatus` needs an `Ahead` arm. A second `apply_pending` that seems hung is waiting on the apply lock
+(`MIGRATION_LOCK_KEY`, see `pg_locks` with `locktype = 'advisory'`); there is no timeout.
+
+**A request hangs on `pg_advisory_xact_lock`, or fails `40P01`** *(unreleased on main, cratestack#1516)*. Two transactions took
+advisory locks (or an advisory lock and a row lock) in different orders, or one holder never ended. Take locks before the
+first write in one global order, use `try_advisory_xact_lock`, or `SET LOCAL lock_timeout`. See `cratestack-data-integrity`.
+
 **A database error's `Display` leaks a value, or you cannot tell a CHECK from a partition miss without matching text** *(since 0.21.0, unreleased on main, a24-context#745)*.
-`Display` of a `DatabaseTyped` error prints the server message, which can quote row values. Log
+On releases through 0.23.1, `Display` of a `DatabaseTyped` error prints the server message, which can quote row values *(unreleased on main, cratestack#1515: `Display` / `Debug` no longer print it, only `db_message()` / `detail()` do; a test or alert matching the old text must read `db_message()`)*. Log
 `err.db_sqlstate()`, `db_constraint()`, `db_table()`, `db_column()`, `db_schema()` instead; a partition miss
 is `23514` with a table and no constraint, a named CHECK is `23514` with `db_constraint()` set. On 0.20.6 and
 earlier these accessors do not exist except `db_sqlstate()` / `db_constraint()`, and table, column and schema

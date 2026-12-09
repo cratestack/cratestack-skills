@@ -232,6 +232,18 @@ applying anything**, then applies each pending migration in its own transaction
 — `up_pre` then `up`, via `raw_sql` (the simple-query protocol, so dollar-quoted
 PL/pgSQL survives) — inserts the history row, and commits.
 
+*(unreleased on main, cratestack#1519)* **`apply_pending()` holds a Postgres session advisory lock for the whole
+apply** (`MIGRATION_LOCK_KEY`, `pg_advisory_lock`; `crates/cratestack-sqlx/src/migrations/apply.rs`). A concurrent runner
+**waits** (no timeout), then finds the first runner's work `Applied`; the lock is on a connection that is closed at the end,
+so every exit path releases it, and it costs one extra pool connection. Per-migration transactions and the checksum guard
+are unchanged. **A database ahead of the binary is refused**: an id in `cratestack_migrations` that the slice does not contain
+makes `apply_pending` apply nothing and return `PreconditionFailed` with `details.code` `migration_database_ahead`
+(`DATABASE_AHEAD_CODE`) and `details.unknown_ids`; `status()` reports it as the new `MigrationStatus::Ahead` after the local
+entries (an exhaustive `match` needs an arm). A database whose applied migration file was deleted is refused too.
+**Open question, not verified by running:** `migrate baseline` records a synthetic `<timestamp>_baseline` row and writes no
+migration file, and the PR has no exemption for it, so `apply_pending` with only post-baseline migrations looks as if it would be
+refused on a baselined database. Check on the build you target before telling a user to baseline then apply.
+
 `Migration.down` is recorded and **never executed**. There is no rollback
 function anywhere: irreversible-by-default is the deliberate banking posture.
 
