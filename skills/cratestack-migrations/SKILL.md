@@ -262,7 +262,9 @@ fields as `String` (an ordinal enum's *(since 0.17.0)* as an integer).
 
 On device, the usual pattern is not migrations at all: call
 `create_table_sql(&DESCRIPTOR)` (a `CREATE TABLE IF NOT EXISTS`) at app start.
-See `cratestack-embedded`.
+*(Unreleased on main, cratestack#1526)* The generated `store::open(path)` / `store::bootstrap(&mut conn)` do that
+plus the schema's indexes and refuse, or with `_or_reset` wipe, a store built from a different schema; they still
+run no `ALTER`. See `cratestack-embedded`.
 
 ## Schema-diff as a companion gate
 

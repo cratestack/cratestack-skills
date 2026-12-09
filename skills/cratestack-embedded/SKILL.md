@@ -48,7 +48,9 @@ run automatically is `ConflictTarget::validate` on upsert.
 `CREATE TABLE IF NOT EXISTS` and apps run it at startup. The CLI *can* emit
 SQLite migration SQL (`cratestack migrate diff --backend sqlite`), but nothing
 applies it for you — execute it yourself with `conn.execute_batch`. The
-checksum-guarded applier in `cratestack-sqlx` is Postgres-only.
+checksum-guarded applier in `cratestack-sqlx` is Postgres-only. What does exist
+*(unreleased on main, cratestack#1526)* is a **schema check at open**, below: it
+notices that the schema changed and refuses or wipes. It never alters a table.
 
 **Defaults are applied by the runtime, not the table** *(since 0.17.0, cratestack#1234)*.
 `create_table_sql` never alters an existing table, so the runtime binds literal defaults and
@@ -115,6 +117,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Run the real thing: `cargo run --example sqlite_quickstart -p cratestack-sqlite`
 (source: `crates/cratestack-sqlite/examples/sqlite_quickstart.rs`).
+
+## Bootstrapping the store without SQL *(unreleased on main, cratestack#1526, refs #1382)*
+
+Do not hand-write the `create_table_sql` loop in new code. `include_embedded_schema!` now emits
+a `store` module inside `cratestack_schema`. Source: `crates/cratestack-macros/src/include/embedded/store.rs`
+(the generator) and `crates/cratestack-rusqlite/src/bootstrap.rs` (the runtime half); the test that
+drives it, with a real SQLite and no skip path, is `crates/cratestack-sqlite/tests/store_bootstrap.rs`.
+
+```rust
+use cratestack_schema::store;
+
+let runtime = store::open("app.db")?;              // RusqliteRuntime::open + bootstrap
+// or, on a Connection you already hold:
+let outcome = store::bootstrap(&mut conn)?;        // BootstrapOutcome::{Created, UpToDate, Reset}
+```
+
+| Call | Does |
+| --- | --- |
+| `store::plan()` | `BootstrapPlan { schema_sha256, statements }`: a `CREATE TABLE IF NOT EXISTS` per model, then a `CREATE [UNIQUE] INDEX IF NOT EXISTS` per `@unique`, `@@unique` and `@@index` (`where:` kept), named as `cratestack migrate` names them; `using:` / `opclass:` dropped (Postgres-only) |
+| `store::bootstrap(&mut conn)` / `open(path)` | one transaction: create, or confirm; a different schema is `BootstrapError::SchemaMismatch` and **nothing changes** |
+| `store::bootstrap_or_reset(&mut conn)` / `open_or_reset(path)` | the same, but a different schema **drops every table and view in the database**, then creates the schema again (`Reset`) |
+
+How it decides: the first bootstrap records `SCHEMA_SHA256` and the crate version in a
+`_cratestack_store (key, value)` table. Equal digest is `UpToDate` (the `IF NOT EXISTS` statements run
+again, rows stay). **No recorded digest** (a store you built by hand from the same DDL) is *adopted*: outcome
+`Created`, existing tables and rows untouched, digest recorded. A different digest is a mismatch.
+`BootstrapError` is `Sqlite`, `Runtime` or `SchemaMismatch(Box<SchemaMismatch>)`, whose `stored`
+(`StoredSchema { sha256, version: Option<String> }`), `expected_sha256` and `expected_version` say what
+differed. `cratestack_rusqlite::bootstrap::stored_schema(&conn)` reads the recorded digest read-only (`None`
+if never bootstrapped).
+
+Rules that bite:
+
+- **Reset is for a cache.** `_or_reset` wipes rows and also any table your app added, not only the schema's
+  (the test creates a stray `leftover` table and it goes). Never use it on data that exists only on the device.
+- **The digest is the whole schema's**, not the tables'. Comments, `///` docs, whitespace and declaration order
+  do not change it; a policy, an index or a view's SQL does (`crates/cratestack-core/src/schema_identity.rs`),
+  so a server-only edit still reads as a mismatch and `open_or_reset` wipes the store. Only the digest decides,
+  not the version: a CrateStack upgrade that leaves the schema alone does not wipe anything.
+- **It needs the facade named `cratestack`** (the generated module calls `::cratestack::rusqlite_backend`,
+  `::cratestack::rusqlite` and `::cratestack::RusqliteRuntime`), as for every embedded macro. The PR records that
+  `examples/tauri-native` and `examples/tauri-web`, which call `cratestack_macros` directly, were **not**
+  switched to it.
+- A failing statement rolls the whole bootstrap back.
+- There is still no `ALTER TABLE`: a schema change is a refusal or a wipe, or a migration you write.
+
+### Deleting a store *(unreleased on main, cratestack#1526)*
+
+SQLite leaves `-wal`, `-shm` and `-journal` files beside the database, so `std::fs::remove_file` on the main
+file is not enough. Native: `cratestack::delete_store(path)` (also `cratestack_rusqlite::delete_store`;
+`std::io::Result<()>`, not built for wasm32) removes the three sidecars, then the file, and ignores any that
+are missing. **Drop every connection first**: Unix unlinks a file another connection holds open, leaving it
+writing to something unreachable; Windows refuses and returns the error. Source:
+`crates/cratestack-rusqlite/src/store_files.rs`.
 
 ## The three types you actually use
 
@@ -220,6 +276,17 @@ Those names are the example's own `#[wasm_bindgen]` exports
 them. The framework call inside `install_opfs` is
 `cratestack_rusqlite::opfs::install_opfs_vfs(&OpfsOptions::default()).await`.
 
+Deleting an OPFS store *(unreleased on main, cratestack#1526)*:
+`cratestack_rusqlite::opfs::delete_store(name, &OpfsOptions).await` removes `name-journal`, `-wal`, `-shm`,
+then `name`, ignoring missing ones, inside a Dedicated Worker. Pass the same `vfs_name` and `directory` the
+store was opened with; it never wipes the pool or changes the default VFS. Errors, `OpfsDeleteError`:
+`InUse(name)` (a connection to it is still open in this worker), `Install(OpfsInstallError)` (`NotSupported`
+on the main thread; a second tab that holds the pool is expected to land here too) and `Vfs(message)`.
+**Unverified:** it is compile-checked for `wasm32-unknown-unknown` only. The PR's own checklist leaves
+"OPFS in a browser" unchecked, and `InUse` is recognised by matching the pool's error text (`FileInUse`).
+Say so to the user, and check `crates/cratestack-rusqlite/src/opfs.rs` against the `sqlite-wasm-vfs` version
+you are on, instead of promising it works in a browser.
+
 Build prerequisites that bite: `rustup target add wasm32-unknown-unknown`,
 `cargo install wasm-pack`, and **a wasm-capable clang** — `sqlite-wasm-rs`
 compiles SQLite's C source with `cc-rs`, and Apple's stock Xcode clang has no
@@ -282,7 +349,9 @@ auto-increment**. If you need one, write that `CREATE TABLE` yourself through
 `with_connection`. Do not reach for `@default(autoincrement())`: `cratestack check`
 refuses it *(since 0.16.0, cratestack#1128)*, pointing at `@default(dbgenerated())`,
 which on the embedded role makes the field an `Option` in `Create*Input` (above). The helper also emits no composite indexes, foreign keys, or
-named constraints.
+named constraints. *(Unreleased on main, cratestack#1526)* `store::plan()` adds the schema's `@unique`,
+`@@unique` and `@@index` as separate `CREATE INDEX` statements; it still adds no foreign keys. With the
+hand-written `create_table_sql` loop those indexes do not exist.
 
 **Both entry macros emit a module literally named `cratestack_schema`.** To use
 `include_embedded_schema!` and `include_client_schema!` in one crate — a real,
