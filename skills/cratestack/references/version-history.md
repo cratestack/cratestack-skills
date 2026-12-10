@@ -238,6 +238,20 @@ release is cut, move each item under its release heading.
 - **Flutter runtime under an envelope** (cratestack#1011 unary half, PR #1551) *(unreleased on main, after 0.24.0)*. **Additive.**
   `FlutterRuntime::with_envelope(config, &FlutterClientEnvelope, OP_CONTRACTS)`, `FlutterRuntimeEnvelope::CoseMac0`; unary calls
   only, streams refused (`envelope_streams_unsupported`; the Rust client verifies chains since #1553, the Flutter decoder does not). Owner: `cratestack-clients`.
+- **Resumable signed streams: server and schema half** (cratestack#1019 refs, PR #1556) *(unreleased on main, after
+  0.24.0)*. **Additive.** `@stream(resumable)` (closed argument set; `@stream(checkpoint: ..)` refused),
+  `RESUMABLE_STREAMS`, `EnvelopeLayerBuilder::resumable_streams`, `Cratestack-Resume` (base64url of the last verified
+  checkpoint, at most 8 KiB, signed chain-mode requests on resumable routes only, otherwise a `400`; one uniform refusal
+  for every verification failure), `[seq, h_seq, resume]` checkpoints, `CoseSigner::own_verify_key`,
+  `cratestack_core::{ResumeFrom, ResumeCursors, ResumePoint}`. **Not done:** the generated `ProcedureRegistry` does not give a
+  producer its cursor, no client sends the header, `@stream(checkpoint: N)`, unsigned streams. Risks: no expiry, header not in
+  the signed binding. Owner: `cratestack-server`, with `cratestack-schema`, `cratestack-rpc`, `cratestack-clients` and
+  `cratestack-troubleshooting`.
+- **Rust client fetches and pins the server's COSE keys** (cratestack#1012 second slice, PR #1557) *(unreleased on main,
+  after 0.24.0)*. **Additive** (feature `cose`). `fetch_pinned_server_keys`, `pin_server_keys`, `MAX_KEY_SET_BYTES` (16 KiB);
+  trust is the pinned thumbprint, never the served set. No enrolment flow calls them; generated TypeScript and Dart do not
+  fetch or pin yet (#1012 open). Shared kid vectors asserted in Rust, TypeScript and Dart. Owner: `cratestack-clients`, with
+  `cratestack-server` and `cratestack-troubleshooting`.
 - **`insert_if_absent`: targetless and expression-index conflict targets, INSERT-only forms** (cratestack#1443, PR #1532)
   *(unreleased on main)*. **Additive.** `ConflictTarget::any()` (`ON CONFLICT DO NOTHING`) and
   `ConflictTarget::expression(&[..])` (Postgres and `cratestack-rusqlite`), `ConflictTarget` is now `#[non_exhaustive]`;
@@ -1625,6 +1639,9 @@ and 0.19.1:
   (issue #136).
 - The five `batch_*` ORM primitives — complete, and reachable from no generated
   route.
+- `@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556)*: parses, is listed in `RESUMABLE_STREAMS` and the
+  layer accepts `Cratestack-Resume` for it, but the generated `ProcedureRegistry` method never gives the producer its
+  `ResumeFrom` or collects `ResumeCursors`, and no client sends the header. Only a hand-written handler resumes.
 - Multi-file schemas *(since 0.19.0)*, by design rather than by accident: an `import` may carry
   only `type`, `enum` and `mixin` (a `model` there is refused, M12); `import … as` / `show` /
   `hide` do not exist; the LSP refuses rename in a multi-file schema and answers references

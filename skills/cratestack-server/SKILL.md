@@ -727,7 +727,7 @@ fills it. Client side: `parse_pins(&pins)?` then `PinnedVerifierResolver::from_k
 `::new(decode_cose_keyset(&bytes)?, &pins)`), a `CoseVerifierResolver` that resolves only published keys whose full
 thumbprint was pinned; a published but unpinned key is unknown, and none pinned is a `Validation` error.
 `decode_cose_keyset` refuses a `d` parameter, a forged `kid`, a mismatched `alg`, off-curve points and trailing bytes.
-Rotation: pin old and new together, the `kid` selects. Source: `crates/cratestack-axum/src/cose_keys.rs`,
+Rotation: pin old and new together, the `kid` selects. **Rust client helpers** *(unreleased on main, after 0.24.0, cratestack#1557, refs #1012)*: see `cratestack-clients`, "Fetching and pinning the server's keys (Rust)". The rule is the same on both sides: a key is trusted because its thumbprint was pinned, never because the server served it. Source: `crates/cratestack-axum/src/cose_keys.rs`,
 `crates/cratestack-cose/src/keyset/`; tests `crates/cratestack-cose/tests/keyset.rs`,
 `crates/cratestack-axum/src/cose_keys_tests.rs`.
 
@@ -780,11 +780,46 @@ mandatory** (`end: true`, or the `RpcErrorBody`); a body without it is truncated
 also end in a signed error checkpoint; if signing fails the body just ends. Cadence: `EnvelopeLayerBuilder::stream_checkpoint(
 StreamCadence { items, bytes, interval })`, default 64 items, 32 KiB, 2 s, whichever first; zero is refused by `build`;
 `StreamCadence` is in `cratestack_core`. **Sign1 only:** a Mac0 envelope offers no chain sealer (`chain_sealer` is
-`Ok(None)`) and its stream is the sealed `406` as before. Not built: `@stream(checkpoint: 16|64|256)`, chain mode for an
+`Ok(None)`) and its stream is the sealed `406` as before. Not built: `@stream(checkpoint: 16|64|256)` (refused by the parser), chain mode for an
 unsigned request under `Cratestack-Nonce`, for Mac0 and for subscriptions (#1020). The payload type bound for a chained
 answer is `application/cbor-seq`. Source: `crates/cratestack-cose/src/chain.rs`,
 `crates/cratestack-axum/src/envelope_layer/chain/`; tests `crates/cratestack-cose/tests/chain.rs`,
 `crates/cratestack-axum/src/envelope_layer/tests/chain*.rs`.
+
+**Resuming a signed stream** *(unreleased on main, after 0.24.0, cratestack#1556, refs #1019, server and schema half)*.
+**Not usable from a generated service yet, and no client sends the header:** the generated `ProcedureRegistry` method of
+a `@stream(resumable)` procedure does not pass the producer its `ResumeFrom` or collect cursors into `ResumeCursors`, so
+only a hand-written handler can resume; the Rust client does not send `Cratestack-Resume` or restart a stream (TypeScript
+and Dart follow); `@stream(checkpoint: N)` is refused; unsigned streams cannot resume; MCP exempt. Do not tell a user
+that resuming works end to end. **Schema:** `@stream(resumable)` (closed argument set, see `cratestack-schema`); the
+server module gains `RESUMABLE_STREAMS`, passed by the generated `envelope_layer`, or
+`EnvelopeLayerBuilder::resumable_streams(table)` for a hand-built layer; `cratestack_core::{resumable_streams,
+is_resumable_stream}`; an op with no row is not resumable (fail closed). **Wire:** a checkpoint of a resumable stream is
+`[seq, h_seq, resume]` (terminal: `[seq, h_seq, end]`). The client sends the last checkpoint it verified, base64url
+without padding, in `Cratestack-Resume` (at most 8 KiB, `MAX_HEADER_BYTES`); the server verifies **its own signature**
+and continues the chain from `h_seq` and `seq`, signing new checkpoints under the resumed request's binding. No server
+state. **Which requests:** the route is in `RESUMABLE_STREAMS` and not a subscription, the request is signed and `Accept`s
+`application/vnd.cratestack.cose-seq+cbor-seq`, the header appears once; REST and RPC alike. **Refusals are a `400`
+before the handler runs:** a distinct message for a route that is not resumable (names `@stream(resumable)`), for a
+request that did not ask for a signed stream, and for an unsigned request; and **one uniform message** ("not a
+resumable checkpoint this server issued to you for this request") for everything else: empty, malformed, oversized or
+repeated header, a forged or tampered checkpoint, one signed by a registered client key, another principal's, another
+operation, parameters, query or contract, a terminal checkpoint, one with no cursor, a Mac0 envelope, a signer without
+`CoseSigner::own_verify_key` (`ServiceKeySigner`, a custom one; implemented by `Ed25519Signer`, `P256Signer`,
+`ExternalSigner`). A missing header is an ordinary stream from the top. **Binding:** the original request's kind, digest
+and status ride inside the signed `resume`, all other AAD elements come from the resumed request; the layer adds the
+principal (`resume` is `[principal, cursor]`, principal from the mapper). Verification uses the server's own key only,
+never the request resolver. **Producers:** a resumed handler finds `cratestack_core::ResumeFrom { seq, cursor }` in its
+request extensions (trusted) and a resumable handler puts `ResumeCursors::new(|item_bytes| Option<Bytes>)` in its response
+extensions; a handler that ignores `ResumeFrom` restarts from the top and the client sees repeats. A cursor over
+`MAX_CURSOR_LEN` (2048) is not noted. `StreamSealer::note_resume` and `ServerEnvelope::{open_resume,
+resumed_stream_sealer}` are defaulted. A verifier must accept the optional third payload element (Rust `ChainVerifier`
+does; TypeScript and Dart verify no chains yet). **Documented risks, say them:** a checkpoint has **no expiry**, and the
+`Cratestack-Resume` header is **not in the signed binding** (`bound_headers` is fixed; a change is a binding version
+bump), so an on-path party can swap it for another checkpoint of the same principal, operation and query, or strip it:
+a denial the verifying client detects, not a forgery. Source: `crates/cratestack-cose/src/chain/resume.rs`,
+`crates/cratestack-axum/src/envelope_layer/chain/resume.rs`, `crates/cratestack-core/src/codec/resume.rs`; tests
+`crates/cratestack-axum/src/envelope_layer/tests/resume.rs`, `resume_refusals.rs`, `crates/cratestack-cose/tests/chain_resume.rs`.
 
 **Placement.** Last `.layer(..)` on the generated router, applied **before**
 `nest` / `merge` (through `Router::layer`, so `MatchedPath` is set; wrapped

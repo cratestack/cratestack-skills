@@ -397,6 +397,29 @@ Source: `crates/cratestack-cose/src/chain_verify.rs`, `crates/cratestack-client-
 `crates/cratestack-cose/tests/chain_verify.rs`, `crates/cratestack-api/tests/cose_client_chain_{rest,rpc}.rs`, vectors
 `conformance/cbor-seq/*48901*`.
 
+**Resuming a signed stream: not in any client yet** *(cratestack#1556, refs #1019)*. The server accepts
+`Cratestack-Resume` for a `@stream(resumable)` procedure (`cratestack-server`, "Resuming a signed stream"), but **no client
+sends the header or restarts a stream**: not the Rust client, and TypeScript and Dart follow. The Rust `ChainVerifier`
+already accepts a checkpoint payload `[seq, h_seq, resume: bstr]` as an ordinary checkpoint (test
+`crates/cratestack-cose/tests/chain_resume_verify.rs`); a TypeScript or Dart verifier must too. No generated client changes
+shape for `@stream(resumable)`. Do not write client code that sets the header and claim it works end to end: today a
+hand-written handler on the server is also needed.
+
+**Fetching and pinning the server's keys (Rust)** *(unreleased on main, after 0.24.0, cratestack#1557, refs #1012)*. Feature
+`cose` of `cratestack-client-rust`. `fetch_pinned_server_keys(&transport, &base_url, &pins).await` GETs
+`/.well-known/cratestack/cose-keys` over an `HttpTransport` and returns a `PinnedVerifierResolver`; `pin_server_keys(&bytes,
+&pins)` does the same for key-set bytes you fetched. `pins` is `EnrollResponse.server_key_thumbprints` (wire `serverKeys`).
+Pass the resolver to `CoseEnvelope::client(..)`. **Trust rule: a key is trusted because its thumbprint was pinned, never
+because the server served it**; a response signed by a published but unpinned key is `EnvelopeError::Unverified`. Limits: a
+`2xx` of `application/cose-key-set` (parameters ignored), at most `MAX_KEY_SET_BYTES` (16 KiB, counted as the body arrives),
+no redirect followed; any other status, media type or size is `ClientError::InvalidResponse` and nothing is pinned. No pins
+is `ClientError::BadInput`; a malformed pin (refused before any network use), a key set that does not decode, or one with
+no pinned key is `ClientError::Codec`. At least one pin must match a published key, not all. **Nothing calls them for you:**
+the Rust client has no enrolment flow (the caller passes the pins), and generated TypeScript and Dart clients do not fetch
+or store pins (#1012 stays open). The shared kid vectors (`crates/cratestack-cose/tests/vectors/keys.json`) are asserted in
+Rust, TypeScript and Dart. Source: `crates/cratestack-client-rust/src/server_keys.rs`; tests
+`crates/cratestack-client-rust/tests/cose_server_keys.rs`.
+
 **Signed subscriptions (Rust)** *(since 0.20.4)*. `subscribe()` / the generated
 `procedures().<name>(&args)` on a client with an envelope seals the open (`POST` of the input's CBOR on
 RPC; a `GET` carrying the sealed message as its body on REST) with `Accept: <stream type>,

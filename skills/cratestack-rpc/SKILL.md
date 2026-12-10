@@ -385,6 +385,12 @@ the incremental guarantee is scoped to `application/cbor-seq`.
 `@stream` is rejected on a `query` block, and rejected when the item type carries
 `@computed` fields.
 
+`@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556, refs #1019)* is the one argument `@stream` takes: the
+producer promises it can restart from a cursor, so a **signed** chain-mode stream may be resumed with the
+`Cratestack-Resume` header. It changes nothing for an unsigned stream. The server half is built, but a generated
+procedure cannot yet receive its cursor and no client sends the header; the rules, refusals and risks are in
+`cratestack-server`, "Resuming a signed stream". `@stream(checkpoint: ..)` is refused.
+
 REST serves the same `application/cbor-seq` for a list-returning procedure, and the generated REST clients read it
 incrementally: Rust `<procedure>_streamed`, TypeScript `<name>Stream` (needs the optional `@cratestack/cbor` peer) and
 Dart `<name>Streamed` *(the last two unreleased on main, after 0.24.0, cratestack#1548 and #1544)*; the last two

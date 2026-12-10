@@ -434,7 +434,7 @@ GHSA-69g4-xvcm-vm2j)*. The same rules hold for `query` blocks:
 | Attribute | Notes |
 | --- | --- |
 | `@allow(expr)` / `@deny(expr)` | Single `@`, unlike models. Evaluated in Rust, not SQL. |
-| `@stream` | Bare only (`@stream()` is refused *(since 0.14.1)*; on 0.14.0 it did nothing). **Requires a list return type.** |
+| `@stream` | Bare, or `@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556, refs #1019)*; `@stream()` is refused *(since 0.14.1)*, `@stream(checkpoint: ..)` is refused as planned and any other argument is refused naming `resumable`, a repeat is refused. **Requires a list return type.** Resumable carries every refusal of a bare `@stream`. Only a signed chain-mode stream can use `resumable`, and a generated procedure cannot yet receive its cursor: see `cratestack-server`, "Resuming a signed stream". |
 | `@no_idempotency` | Bare only. No extension gate. |
 | `@no_rate_limit` | Bare only. **Requires `extension rate_limit { }`.** |
 | `@isolation("serializable")` | Quoted level. **Ignored by every release through 0.14.0.** Enforced since 0.14.1 *(GHSA-r67q-4qqq-g9gm)*: the procedure runs in one retried transaction at that level, its method takes `db: &IsolatedCratestack`, and it is refused with `@stream` or under `provider = "none"` / `db = None`. See `cratestack-data-integrity`. |
