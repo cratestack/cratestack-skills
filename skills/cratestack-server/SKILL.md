@@ -713,6 +713,37 @@ it is the same coarse, unsigned `401` as any other failure. Not on 0.15.3 or ear
 `CoseVerifierResolver`. Source:
 `crates/cratestack-cose/src/keys/registry_resolver.rs`.
 
+**Publishing the server's keys and pinning them** *(unreleased on main, after 0.24.0, cratestack#1541, refs #1012)*.
+**The generated clients do not fetch the key set or store the pins yet** (#1012 is open); today both halves exist and
+you join them in your own code. Server: `cratestack_axum::cose_keys::cose_keys_router(&[CoseVerifyKey]) ->
+Result<Router, CratestackError>` (feature `cose`) serves a COSE_KeySet at `/.well-known/cratestack/cose-keys`
+(`application/cose-key-set`, `Cache-Control: public, max-age=300`); merge it next to `jwks_router`, outside the
+envelope layer. It takes verification keys only and refuses an HMAC key, an empty set and more than 32 keys
+(`Validation`). List the signing key first and the keys kept for rotation after it. Pinning:
+`cratestack_auth::EnrollResponse` gains `server_key_thumbprints` (wire `serverKeys`, skipped when empty;
+**breaking for a struct literal**, add `server_key_thumbprints: Vec::new()`); fill it with
+`cratestack_cose::keyset::pin_of(&key)` for every key the server signs with, old and new. No built-in enrolment handler
+fills it. Client side: `parse_pins(&pins)?` then `PinnedVerifierResolver::from_keyset(&bytes, &pins)?` (or
+`::new(decode_cose_keyset(&bytes)?, &pins)`), a `CoseVerifierResolver` that resolves only published keys whose full
+thumbprint was pinned; a published but unpinned key is unknown, and none pinned is a `Validation` error.
+`decode_cose_keyset` refuses a `d` parameter, a forged `kid`, a mismatched `alg`, off-curve points and trailing bytes.
+Rotation: pin old and new together, the `kid` selects. Source: `crates/cratestack-axum/src/cose_keys.rs`,
+`crates/cratestack-cose/src/keyset/`; tests `crates/cratestack-cose/tests/keyset.rs`,
+`crates/cratestack-axum/src/cose_keys_tests.rs`.
+
+**Sign1 devices and Mac0 services on one router: `CompositeEnvelope`** *(unreleased on main, after 0.24.0,
+cratestack#1542, refs #1078)*. A `CoseEnvelope` has one mode. `cratestack::envelope_layer::CompositeEnvelope::new(sign1,
+mac0) -> Result<Self, CratestackError>` (feature `cose`) is a `ServerEnvelope` over two server-role envelopes, accepted
+by the generated `envelope_layer(..)` and `EnvelopeLayer::builder(..)`, REST and RPC, any policy. Build each inner
+envelope as usual (own signer, resolver, nonce store). The leading CBOR tag alone dispatches: `0xd2` (18) to Sign1,
+`0xd1` (17) to Mac0, anything else the coarse unsigned `401`; `Content-Type` `cose-type`, `Accept` and the `kid` never
+select. No fallback: a refusal by the chosen envelope is final. The response is sealed in the request's form
+(`cose-mac0` for Mac0, `cose-sign1` for Sign1). `new` refuses (`Validation`) a swapped pair, a client-role envelope or
+two of one mode. **Limit:** a response to an *unsigned* request (`Optional` with a `Cratestack-Nonce`) has no form: it
+is a local `500` unless `.unsigned_reply(CoseMode)` names one. Streams stay unsealed (ADR 0006 P1). Source:
+`crates/cratestack-axum/src/envelope_layer/cose/composite.rs`; tests
+`crates/cratestack-axum/src/envelope_layer/tests/composite*.rs`.
+
 **Placement.** Last `.layer(..)` on the generated router, applied **before**
 `nest` / `merge` (through `Router::layer`, so `MatchedPath` is set; wrapped
 around the whole app with a `ServiceBuilder` it sees no route, so plain traffic

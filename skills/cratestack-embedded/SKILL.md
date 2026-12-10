@@ -201,8 +201,12 @@ Keyset paging *(since 0.19.4, cratestack#1304)*: embedded has no route, so no `?
 Two guardrails worth knowing: `update_many()` and `delete_many()` **refuse to
 run with zero filters** (they return `RusqliteError::Validation`), and
 `.for_update()` exists but is a **silent no-op** — it is there so the same source
-compiles against the server backend. The server's `.lock(Lock::..)`, `.nowait()` and `.skip_locked()` *(unreleased on main, cratestack#1530)*, `claim()` and
-grouped aggregates do **not** exist here (SQLite has no row locks: a compile error, not a no-op).
+compiles against the server backend. The server's `.lock(Lock::..)`, `.nowait()` and `.skip_locked()` *(unreleased on main, cratestack#1530)*, `claim()` do
+**not** exist here (SQLite has no row locks: a compile error, not a no-op). Grouped aggregates *do* exist here
+*(unreleased on main, cratestack#1539)*: `delegate.aggregate().group_by(["kind"]).select([agg::count_all()])
+.having(agg::count_all().gt(1i64)).run::<T>()?` with `T: FromRusqliteRow`, synchronous, soft-delete scope only,
+no `.as_text()` / `WideInt`; see `cratestack-data-integrity` ("Grouped aggregates"). Test:
+`crates/cratestack-rusqlite/tests/grouped_aggregates.rs`.
 
 ## Transactions
 

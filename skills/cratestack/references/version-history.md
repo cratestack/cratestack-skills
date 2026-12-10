@@ -190,6 +190,22 @@ release is cut, move each item under its release heading.
   `aggregate().group_by([..]).select([..])` with `agg::{count_all, count, sum, avg, min, max}`, `.filter`, `.alias`,
   `.as_text()`, `WideInt`; `.run::<T>()` / `.run_in_tx::<T>(..)` into a `sqlx::FromRow` type. No `HAVING`, no REST / RPC /
   client / SQLite. Owner: `cratestack-data-integrity`.
+- **`HAVING` on grouped aggregates, and grouped aggregates on SQLite** (cratestack#1446 second slice, PR #1539)
+  *(unreleased on main, after 0.24.0)*. **Additive.** `.having(cond)` (`agg::*` expressions compared with `eq / ne / lt /
+  lte / gt / gte`; `HavingExpr::all` / `any`; repeated calls AND; values are bind parameters; runs after the read policy
+  and soft-delete scope) on Postgres, and the same `aggregate().group_by(..).select(..).having(..)` on
+  `cratestack-rusqlite` (synchronous, `FromRusqliteRow`, no read policy, no `as_text` / `WideInt`). Still open: grouping
+  by expressions, REST / RPC / clients, schema-declared row types. Owner: `cratestack-data-integrity`, with
+  `cratestack-embedded`.
+- **COSE key publication and pinning** (cratestack#1012 first slice, PR #1541) *(unreleased on main, after 0.24.0)*.
+  **Additive, one struct-literal break.** `cratestack_axum::cose_keys::cose_keys_router`, `cratestack_cose::keyset`
+  (`encode_cose_keyset`, `decode_cose_keyset`, `pin_of`, `parse_pins`, `PinnedVerifierResolver`),
+  `EnrollResponse::server_key_thumbprints` (`serverKeys`; add `Vec::new()` to a struct literal). Generated clients do
+  not fetch the set or store pins yet. Owner: `cratestack-server` ("Publishing the server's keys").
+- **`CompositeEnvelope`: Sign1 devices and Mac0 services on one router** (cratestack#1078, PR #1542) *(unreleased on
+  main, after 0.24.0)*. **Additive.** `envelope_layer::CompositeEnvelope::new(sign1, mac0)`, dispatch by leading CBOR
+  tag (`0xd2` / `0xd1`), response in the request's form, `.unsigned_reply(CoseMode)` or a response to an unsigned
+  request is a `500`. Owner: `cratestack-server` ("CompositeEnvelope").
 - **`insert_if_absent`: targetless and expression-index conflict targets, INSERT-only forms** (cratestack#1443, PR #1532)
   *(unreleased on main)*. **Additive.** `ConflictTarget::any()` (`ON CONFLICT DO NOTHING`) and
   `ConflictTarget::expression(&[..])` (Postgres and `cratestack-rusqlite`), `ConflictTarget` is now `#[non_exhaustive]`;
