@@ -359,8 +359,12 @@ Before 0.17.1 `details` was always `null`.
 `DatabaseTyped` / `ConflictTyped` error carries SQLSTATE, constraint, table, column and schema. Read them
 with `CratestackError::db_sqlstate()`, `db_constraint()`, `db_table()`, `db_column()`, `db_schema()` and
 `db_message()` (the server's own text); each is `None` for any other variant, including the untyped
-`Database(String)`. **`Display` is unchanged and still prints the server message, which can quote row
-values: log the accessors, not `Display`** (and keep `db_message()` out of such logs). Classify on
+`Database(String)`. **On releases through 0.23.1 `Display` prints the server message, which can quote row
+values: log the accessors, not `Display`** (and keep `db_message()` out of such logs). *(unreleased on main,
+cratestack#1515)* `Display` and `Debug` of `DatabaseTyped` / `DbErrorInfo` no longer print it: `Display` is
+`database: sqlstate 23505, constraint k, table t` (only the parts present) and `Debug` shows `detail` as
+`<redacted>`; the message is reachable only through `db_message()`, `detail()` or `DbErrorInfo::detail`, and
+code that matches on the old `Display` text must switch to `db_message()`. `ConflictTyped` is unchanged. Classify on
 SQLSTATE plus constraint plus table, not on text (`crates/cratestack-pg/tests/db_error_accessors.rs`):
 
 ```rust

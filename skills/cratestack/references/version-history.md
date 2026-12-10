@@ -137,6 +137,15 @@ release is cut, move each item under its release heading.
   subscription refused at open gets the member, not the raw REST answer. Owner: `cratestack-server` ("Returning an application's own
   error" and `references/domain-errors.md`), with `cratestack-clients`, `cratestack-rpc`, `cratestack-mcp`
   and `cratestack-troubleshooting`.
+- **`Display` / `Debug` of a database error no longer print the driver message** (cratestack#1445, PR #1515)
+  *(unreleased on main)*. `DatabaseTyped` / `DbErrorInfo` print `database: sqlstate X, constraint Y, table Z`, `Debug` shows
+  `detail` as `<redacted>`; read the message with `db_message()` / `detail()`. Behaviour change to log text only. Owner:
+  `cratestack-server` ("Reading a database error"), with `cratestack-troubleshooting`.
+- **Transaction-scoped advisory locks** (cratestack#1442, PR #1516) *(unreleased on main, Postgres only)*.
+  `tx.advisory_xact_lock`, `tx.try_advisory_xact_lock`, `tx.advisory_key`, `AdvisoryKey`. Owner: `cratestack-data-integrity`.
+- **Migration runner lock and newer-database refusal** (cratestack#1440, PR #1519) *(unreleased on main)*. `apply_pending`
+  holds `MIGRATION_LOCK_KEY`; an unknown applied id is refused (`migration_database_ahead`, `MigrationStatus::Ahead`).
+  Owner: `cratestack-migrations`, with `cratestack-troubleshooting`.
 - **`Bytes`, `Geography` and `Geometry` are CBOR byte strings** (cratestack#1425) *(since 0.21.0, unreleased on main)*.
   **Breaking on the wire, CBOR only; upgrade readers first, no switch.** Generated models, `type` blocks,
   procedure `Args`, CRUD inputs and patch shapes (Rust client), `/rpc/batch` frames and CBOR socket items write
