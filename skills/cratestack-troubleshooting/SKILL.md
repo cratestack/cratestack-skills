@@ -1,6 +1,6 @@
 ---
 name: cratestack-troubleshooting
-description: Diagnosing CrateStack build, test and macro failures — E0583 on a fresh checkout, --all-features compile errors, the empty cratestack vitrine crate's false green, Postgres tests that skip and still print ok, rootless Docker's silent testcontainers skip, the schema compile errors the macros emit with what each actually means, envelope-layer (COSE signed transport) 500/401/415/406 answers, @isolation compile errors and 409 TRANSACTION_ABORTED, relation filters or @server_only keys refused or returning fewer rows since 0.13.0, attributes refused by the strict attribute parsing since 0.14.1 (unsupported attribute, not directly under a signature, invisible character, @rename / @@rename form), and Dart-client errors after the HTTP transport change (removed *DioAdapter classes, CratestackTransportException kinds, fespalier provider UnimplementedError). Load when a cargo, just, or cratestack check command fails in a way that is not self-explanatory, or when a green test run looks too good.
+description: Diagnosing CrateStack build, test and macro failures — E0583 on a fresh checkout, --all-features compile errors, the empty cratestack vitrine crate's false green, Postgres tests that skip and still print ok, rootless Docker's silent testcontainers skip, schema compile errors and what they mean, envelope-layer (COSE signed transport) 500/401/415/406 answers, @isolation compile errors and 409 TRANSACTION_ABORTED, relation filters or @server_only keys refused since 0.13.0, attributes refused by strict parsing since 0.14.1 (unsupported attribute, invisible character, @rename form), a request anonymous although signed (canonical-path mismatch, `signature verification failed`), what an `AuthRefusal` or `insufficient_user_authentication` 401 means, and Dart-client errors after the HTTP transport change (removed *DioAdapter classes, CratestackTransportException kinds). Load when a cargo, just or cratestack check fails unclearly, or a green test run looks too good.
 ---
 
 # Troubleshooting
@@ -736,6 +736,86 @@ the resolver given to `with_service_keys` also holds device keys (it must hold s
 only). And a **failing service registry** is a `500` even for a device signer with the gate
 off, because it is asked first; that is an error, not an anonymous answer.
 Source: `crates/cratestack-cose/src/auth/signer_provider.rs`.
+
+**A request the client signed arrives anonymous (403 on a mutation or procedure, 404 on a read),
+or is refused `401` after a path or proxy change.** *(since 0.17.1, cratestack#1243; the provider
+contract is in `cratestack-policy-auth`)* Anonymous is an answer the provider chose, not an error,
+so the response never names the cause. Walk these in order and stop at the first that fits.
+
+1. **The provider never saw the credential.** `SignedRequestAuthProvider` returns anonymous when
+   the request has no `Authorization` header at all (`crates/cratestack-auth/src/authenticate.rs`).
+   A proxy that strips `Authorization`, or a client signing into another header, lands here. In a
+   `first_success` chain, a member whose `AuthProvider::credential` answers `Credential::Absent` is
+   skipped uncalled, so a `credential()` that reads a different header than the one the client
+   signs makes the member invisible (`crates/cratestack-core/src/chain.rs`). No member
+   authenticating is anonymous.
+2. **The header was accepted but mapped to anonymous.** `SignedRequestAuthProvider` defaults to
+   `TransportCallerMode::Never`: a header that proves only a key, with no user (`id_jwt`), is
+   anonymous. `SafeReadOnly` admits it for `GET` / `HEAD` / `OPTIONS` only, `AllMethods` for every
+   method (`crates/cratestack-auth/src/provider.rs`). A sealed device with the gate off is the
+   paragraph above.
+3. **The canonical path does not match.** The signature covers the method, the **path**, the
+   canonicalised query, the content hash, the timestamp, the nonce and the key id
+   (`canonical_signature_base`, `crates/cratestack-auth/src/signed_request/canonical.rs`). The
+   provider verifies against the canonical request (`RequestContext`), not against the URL the
+   client called. With `SignedRequestAuthProvider` a mismatch is **not** anonymous: it is a plain
+   `401` with the message `signature verification failed`. A provider that answers anonymous for a
+   failed verification hides the cause; return an `AuthRefusal` or an `Err` instead. The usual
+   causes:
+   - a **mount prefix** was signed. A router nested under `/api` hands the provider
+     `/rpc/<op_id>`, never `/api/rpc/<op_id>`; a client signs its request path minus its base
+     URL's path;
+   - a **query was signed where none is read**: `query` is `None` on RPC and on REST procedures,
+     and the raw query only on REST model reads, MCP and sync;
+   - the REST model path carries the **decoded** `/<id>`, not its percent-encoded wire form;
+   - the method is the declared one: `POST` for every RPC call, unary and batch, `GET` for a
+     subscription;
+   - an RPC **batch** is authenticated once over the whole batch body, not per frame.
+
+   A wrong **body** reads differently. When the header's `content_sha256` differs from the hash of
+   the bytes the router received, the answer is `signature content hash mismatch`, checked before
+   the path. The body is the exact bytes before decoding (behind an envelope layer, the opened
+   payload), so a client that re-encodes after signing, or a layer that rewrites the body, trips
+   it. The other signature refusals are `nonce has already been used within the replay window`,
+   `signature timestamp is outside the accepted skew window` and `unknown signing key: <id>`
+   (`crates/cratestack-auth/src/error.rs`).
+
+   To see the gap, log `request.method`, `request.path`, `request.query` and the SHA-256 of
+   `request.body` inside `authenticate`, and compare them with what the client signed. To pin it,
+   add a case to the provider's conformance test, as `in_house_signed.rs` does for a signature over
+   the mounted path:
+
+   ```rust
+   .refuses(
+       "a signature over a path other than the canonical one",
+       signed_with_the_prefix,
+       Expected::unauthorized(Some("signature verification failed")),
+   )
+   ```
+
+   The kit drives REST, RPC unary, RPC batch (at the root and under a mount prefix) and MCP, so a
+   path bug that shows on one transport only is found by it. Source:
+   `crates/cratestack-auth-conformance/tests/in_house_signed.rs`.
+4. **The claims do not match the policy.** The caller is authenticated, but `hasRole`, `inTenant`
+   or an `auth().x` comparison denies it. A reserved claim of the wrong type reads as absent
+   (`ctx.roles()` is `None`), so the policy denies. See `cratestack-policy-auth`, "Implementing
+   `AuthProvider`" (the principal contract).
+
+**Which authentication refusal is it?** *(since 0.17.1, cratestack#1208, cratestack#1244)* An
+`AuthRefusal` keeps the fixed wire code and adds what the provider chose, so the code alone does
+not tell two `401`s apart. Read the extra members, `details` and `WWW-Authenticate`:
+
+| What you see | What it means | Do |
+| --- | --- | --- |
+| `401`, `code: UNAUTHORIZED` (RPC `unauthenticated`), `message` only | A plain `CratestackError::Unauthorized`, or an `AuthRefusal::unauthenticated` with no members. MCP replaces a plain error's message with its own fixed text. | Read the server log; the message is the `AuthError` text above. |
+| `401`, `UNAUTHORIZED`, an extra top-level member such as `error` | An `AuthRefusal::unauthenticated(..).with_member(..)`: the provider's own reason, carried in the member, not in `message`. | Branch on the member the provider documents. |
+| `403`, `code: FORBIDDEN` (RPC `permission_denied`) | An `AuthRefusal::forbidden`, a `Forbidden` error, or a denied policy. The caller is known and refused. | Not a retry case. |
+| `401`, `UNAUTHORIZED`, `error: "insufficient_user_authentication"`, `message: "step-up authentication required"`, `details: {max_age, acr_values, amr, unmet}`, `WWW-Authenticate: Bearer error="insufficient_user_authentication", ...` | An `@authn` requirement is not met (RFC 9470). The caller authenticated; its proof is too old or too weak, and `unmet` names which part. | Re-prove, then retry once (`retry_after_step_up` / `retryAfterStepUp`). See `cratestack-clients`. |
+| lower-case `code` `signature_required`, `signature_invalid`, `nonce_reused`, `timestamp_invalid`, `id_token_invalid` (`401`), `service_caller_required` (`403`), `nonce_store_unavailable`, `id_token_verification_unavailable` (`503`), `request_body_unreadable` (`500`) | Only where you mount `cratestack-auth`'s signed-request **middleware**. A different layer from the provider; its catch-all collapses every other signature failure into `signature_invalid` on purpose. | Source: `crates/cratestack-auth/src/middleware/error_mapping.rs`. |
+
+Source: `crates/cratestack-core/src/error/auth_refusal.rs` and
+`crates/cratestack-core/src/authn/refusal.rs`. A step-up refused before the body ran is not
+recorded under an `Idempotency-Key` (the replay row above; fixed in 0.17.2).
 
 **A claim object opens but `exp` was long past, or the same object opens twice.**
 *(since 0.17.0, cratestack#1231)* Not a bug: `cratestack_cose::open_claims` verifies the signature

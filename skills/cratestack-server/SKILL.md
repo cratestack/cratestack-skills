@@ -113,6 +113,36 @@ only when the schema declares zero `@computed` fields.
 Under `db = None` the builder takes **no arguments**:
 `cratestack_schema::Cratestack::builder().build()`.
 
+## Several credentials, the canonical request, and proving a provider *(since 0.17.1, cratestack#1243)*
+
+One router takes one `AuthProvider`. To accept more than one credential (a user's token and a
+device signature, or an external library next to the in-house signer), compose them instead of
+writing a wrapper, and pass the result where the single provider went:
+
+```rust
+let auth = cratestack::first_success(oauth).or(device_signature);
+```
+
+A member whose `AuthProvider::credential` is `Credential::Absent` is skipped uncalled, the first
+authenticated member wins, **a member's error wins and is never rescued by a later member**, and no
+member authenticating is anonymous. `CoseAuthProvider` below is this chain with the signer last.
+
+What every provider is given is the **canonical request**, the same on every transport: the
+declared method (`POST` for every RPC call), the route relative to the router's root (**never the
+mount prefix**: a router nested under `/api` hands `/rpc/<op_id>`), the raw query only where the
+operation reads one (REST model reads, MCP, sync; `None` on RPC and REST procedures), and the exact
+body bytes (a batch: the whole body, once). A client signs the same thing. `RequestContext` in
+`crates/cratestack-core/src/context.rs` documents it; `crates/cratestack-api/tests/canonical_request_{rest,rpc}.rs`
+pin it.
+
+In the provider's tests, add `cratestack-auth-conformance` as a dev-dependency and run
+`auth_conformance(provider).accepts(..).refuses(..).run().await`. It drives REST, RPC unary, RPC
+batch (at the root and under a mount prefix) and MCP, and fails unless the subject, the refusal
+rendering and the canonical request the provider received are the same on all of them. The
+provider, the refusal shape and the example that wraps an external library are in
+`cratestack-policy-auth`, "Implementing `AuthProvider`". An authenticated-but-anonymous request is
+diagnosed in `cratestack-troubleshooting`.
+
 ## Storage names and hand-written SQL *(since 0.20.1, cratestack#1375)*
 
 `@@map("<table>")` / `@map("<column>")` change only the SQL names the generated code uses. Routes,
