@@ -1,6 +1,6 @@
 ---
 name: cratestack-data-integrity
-description: CrateStack's data-integrity surface — idempotency keys, rate limiting, optimistic locking with @version and If-Match, @@audit logging and redaction, @@soft_delete, upsert and conflict targets, batch operations, @isolation, trusted-proxy client IP, @@paged, composite keys, computed fields and multi-tenancy. Load for money-path or compliance-shaped work, or when a question mentions Idempotency-Key, 412, ETag, tombstones, DO UPDATE, audit redaction, X-RateLimit headers, tenant scoping, serializable transactions, IsolatedCratestack, or 409 TRANSACTION_ABORTED.
+description: CrateStack's data-integrity surface — idempotency keys, rate limiting, optimistic locking with @version and If-Match, @@audit logging and redaction, @@soft_delete, upsert and conflict targets, batch operations, @isolation, trusted-proxy client IP, @@paged, composite keys, computed fields and multi-tenancy. Load for money-path or compliance-shaped work, or when a question mentions Idempotency-Key, 412, ETag, tombstones, DO UPDATE, audit redaction, X-RateLimit headers, tenant scoping, serializable transactions, IsolatedCratestack, 409 TRANSACTION_ABORTED, row locks (`.lock(Lock::..)`, `for_update`, `skip_locked`, `55P03`), `claim()` queue claims, `tx.now()` and grouped aggregates (`group_by`, `agg::`, `WideInt`).
 ---
 
 # Data integrity
@@ -566,6 +566,90 @@ and database-wide; inside an `@isolation` procedure `db.transaction` is a savepo
 outer transaction ends. An `Err` (a `40P01` deadlock victim included) aborts the transaction: return it. On
 SQLite, and on every release before this lands, the methods do not exist; there is no schema, REST, RPC or client
 surface.
+
+### Row-locking reads, `claim()`, the database clock *(unreleased on main, cratestack#1530 and #1531, Postgres only)*
+
+**Row locks on a read** (cratestack#1530, closes #1418; source `crates/cratestack-sqlx/src/query/read/row_lock.rs`; test
+`crates/cratestack-pg/tests/row_lock_read.rs`). `find_unique(..)` and `find_many()` (plain, `.select(..)`, `.include(..)`,
+on the plain and `.bind(ctx)` delegates) take `.lock(Lock::Update | NoKeyUpdate | Share | KeyShare)` (`FOR UPDATE`,
+`FOR NO KEY UPDATE`, `FOR SHARE`, `FOR KEY SHARE`; `Lock` is exported from `cratestack`), plus `.nowait()` (fails `55P03`)
+or `.skip_locked()` (last one wins; Postgres rejects both). `.for_update()` stays and means `.lock(Lock::Update)`.
+
+```rust
+db.transaction(async |tx| {
+    let acct = db.account().find_unique(id).lock(Lock::NoKeyUpdate).run_in_tx(tx, &ctx).await?;
+    // ... update through run_in_tx(tx, &ctx); the lock lasts until db.transaction commits or rolls back
+    Ok::<_, CratestackError>(())
+}).await?;
+```
+
+Rules to apply when generating code: a locked read **must** run through `run_in_tx` (or inside an `@isolation` procedure,
+whose `.run(ctx)` is already on the transaction). `.lock(..).run(ctx)` or `.for_update().run(ctx)` on the pool returns
+`CratestackError::BadRequest` (a runtime error, not a compile error); **before this change `.for_update().run(ctx)` on the
+pool ran unlocked**, so old code that did that now fails. `.nowait()` / `.skip_locked()` without `.lock(..)` is also
+`BadRequest`. The read policy and soft-delete scope apply in the same statement (only readable rows are locked); only the
+model's own rows are locked, not a relation filter's rows nor the side-loaded `.include(..)` relation. Keep the locked
+section short and take locks in one order, before the first write. SQLite has no row locks: `.lock(..)` does not exist on
+`cratestack-rusqlite` (a compile error), while `.for_update()` there is still the silent no-op. No schema, REST, RPC or
+client surface.
+
+**`claim()`** (cratestack#1531, refs #1441; source `crates/cratestack-sqlx/src/query/write/claim.rs`; test
+`crates/cratestack-pg/tests/claim_batch.rs`): a queue claim in one statement,
+`UPDATE .. WHERE pk IN (SELECT pk .. ORDER BY .. LIMIT n FOR UPDATE SKIP LOCKED) RETURNING ..`.
+
+```rust
+let batch: Vec<Job> = db.job().claim()
+    .where_(job::status().eq("pending"))
+    .order_by(job::dueAt().asc())
+    .limit(50)                                   // required, n >= 1: without it `run` fails before any SQL
+    .set(UpdateJobInput { status: Some("claimed".into()), owner: Some(worker.clone()), ..Default::default() })
+    .run(&ctx).await?;
+```
+
+Methods: `.where_`, `.where_expr`, `.where_any`, `.where_optional`, `.order_by`, `.limit`, `.set(input)`,
+`.preview_sql()`, `.run(&ctx)`, `.run_in_tx(&mut tx, &ctx)` (a `RunInTxOutcome<Vec<M>>`; audit fan-out and outbox drain are
+the caller's, as for `update_many`); the `.bind(ctx)` form drops the `&ctx`. Returns exactly the rows updated, at most `n`,
+in no guaranteed order; a short or empty batch is normal because rows another transaction holds are skipped, never waited
+for. Same as `update_many`: update policy, soft-delete filter, `@version` bump, `@@audit` and `@@emit(updated)` per row.
+`.set(..)` takes the caller's values (lease instant, claim token), not the database clock. Only this model's rows are locked
+(a relation filter is an `EXISTS` subquery). **Not done: `limit_per`** (per-group limit before the global one); do not
+generate it. No SQLite form, no REST, RPC or client surface.
+
+**The database clock** (cratestack#1530; source `crates/cratestack-sqlx/src/clock.rs`). `@default(now())` is the
+application's clock. To read the database's, each returning `cratestack::DateTime` in one round trip: `tx.now()`
+(`clock_timestamp()`, moves between statements: use it to stamp), `tx.transaction_now()` (`transaction_timestamp()`, one
+value per transaction; can precede a commit the transaction waited for, so do not use it to order events), `db.now()`
+(`clock_timestamp()` on the pool, also on the `@isolation` handle, where it reads on the pool, not the procedure's
+transaction). Read the clock after taking row locks if the stamp must order after the writers that held them. A clock
+value inside `SET` / `WHERE` (`Expr::now()`) is **not** implemented.
+
+### Grouped aggregates *(unreleased on main, cratestack#1529, refs #1446; Postgres, server-side Rust only)*
+
+`aggregate()` alone is one scalar per round trip. `aggregate().group_by([..]).select([..])` returns one typed row per
+group (source `crates/cratestack-sqlx/src/query/read/aggregate_group.rs`, `aggregate_expr.rs`, `wide_int.rs`; test
+`crates/cratestack-pg/tests/grouped_aggregates.rs`):
+
+```rust
+use cratestack::agg;
+let rows: Vec<Census> = db.grouped_job().bind(ctx).aggregate()
+    .group_by([job::kind()])
+    .select([agg::count_all(), agg::min(job::dueAt()),
+             agg::count_all().filter(job::dueAt().lt(20)).alias("overdue")])
+    .run_in_tx(&mut tx).await?;          // or .run::<Census>() on the pool
+```
+
+`T` is any `sqlx::FromRow<PgRow>` type (hand-written in the test: the sqlx derive is not re-exported by the
+`cratestack::sqlx` shim); its fields are the group columns plus each aggregate's alias: `count` for `count_all()`,
+`<fn>_<column>` otherwise (`count_<col>`, `sum_<col>`, `avg_<col>`, `min_<col>`, `max_<col>`), or `.alias("..")`.
+Functions: `agg::{count_all, count, sum, avg, min, max}`. Per aggregate: `.filter(f)` / `.filter_expr(e)`
+(`FILTER (WHERE ..)`), `.alias(&'static str)`, `.as_text()` (`::text`, decode as `Option<WideInt>`, an `i128` newtype
+exported from `cratestack`, so `SUM(bigint)` above `i64::MAX` is exact). The builder also has `.where_`, `.where_expr`,
+`.where_any`, `.where_optional` and `.preview_scoped_sql()`; the unscoped form takes `&ctx` at the end
+(`.run::<T>(&ctx)`, `.run_in_tx::<T>(&mut tx, &ctx)`). The read policy and soft-delete scope apply before grouping;
+`run_in_tx` shares the caller's snapshot; rows are ordered by the group columns; `.group_by([])` is one row for the whole
+table. An empty `.select` or a duplicate output name is a `Validation` error. **Not there:** `HAVING`, grouping by an
+expression, schema-declared row types, SQLite, REST, RPC and every generated client (the rest of #1446 is open); column
+names are pushed unquoted like the other aggregates.
 
 ## Trusted proxy and client IP
 
