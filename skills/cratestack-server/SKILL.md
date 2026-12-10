@@ -744,6 +744,47 @@ is a local `500` unless `.unsigned_reply(CoseMode)` names one. Streams stay unse
 `crates/cratestack-axum/src/envelope_layer/cose/composite.rs`; tests
 `crates/cratestack-axum/src/envelope_layer/tests/composite*.rs`.
 
+**`window` replay mode for device keys** *(unreleased on main, after 0.24.0, cratestack#1546, refs #1014)*. Server side
+only: the client counter is the offline queue in `cratestack-clients` (Rust and SQLite only), the idempotency key derived
+from `(kid, cti)` is not built, and nothing picks the mode per key class. `nonce` mode (`CoseEnvelope::server`) refuses an
+old `iat`, which fails a request queued offline for days; `CoseEnvelope::server_windowed(mode, signer, resolver,
+window_store: Arc<dyn ReplayWindowStore>)` (then `.build()`) tracks per `kid` the highest counter plus a ring bitmap
+(`DEFAULT_WINDOW` 64, up to `MAX_WINDOW` 256), with **no clock check on `iat`**. The request `cti` is the counter, a
+minimal big-endian `u32` of 1 to 4 bytes (`CoseEnvelope::counter_cti(n)`); a random 16-byte `cti` or `00 01` is the coarse
+`401`, and so are a replay and a counter at or below the floor `highest - window` (the three are indistinguishable). Out of
+order inside the window is accepted. The counter is recorded only after the signature verified. **Fails closed:** a store
+error is a `500` and the handler never runs. Stores, all implementing `ReplayWindowStore::accept(kid, counter) ->
+ReplayVerdict::{Accepted, Replay, TooOld}`: `InMemoryReplayWindowStore::new(window)` / `::default()` (`cratestack-core`, one
+process, lost on restart); `SqlxReplayWindowStore::new(pool)` (`cratestack-sqlx`, re-exported by `cratestack-pg`; call
+`.ensure_schema().await`, or run `.ddl()` yourself; `.with_window(n)`, `.with_table(name)`, default table
+`cratestack_replay_window`, a `bit(256)` column); `RedisReplayWindowStore::open(url, prefix)` / `::from_client(client,
+prefix, window)` (`cratestack-redis`, one Lua script, two keys sharing a hash tag). **The Redis keys never expire** (a TTL
+would reopen the window for a quiet device): delete `{<prefix>:rw:<hex kid>}:h` and `:b` when a device key is revoked.
+`CompositeEnvelope::new` takes one Sign1 and one Mac0, so a windowed Sign1 device envelope beside a `nonce` Mac0 service
+envelope fits; a windowed and a `nonce` Sign1 envelope together do not. Source: `crates/cratestack-cose/src/envelope/windowed.rs`,
+`crates/cratestack-core/src/envelope/window.rs`, `crates/cratestack-redis/src/replay_window.rs`,
+`crates/cratestack-sqlx/src/replay_window.rs`; tests `crates/cratestack-cose/tests/replay_window.rs`,
+`crates/cratestack-redis/tests/replay_window.rs` (skips without Redis).
+
+**Signed streams, chain mode** *(unreleased on main, after 0.24.0, cratestack#1545, refs #1008, first slice)*.
+**Server half only: no client verifies the checkpoints** (Rust, TypeScript and Dart; #1009 open), so do not tell a user
+the generated clients can read a signed stream. A signed request whose `Accept` names
+`application/vnd.cratestack.cose-seq+cbor-seq` (`COSE_SEQ_MEDIA_TYPE`) gets a `@stream` answer, REST and RPC, as the bare
+cbor-seq items the handler wrote plus `Tag(48901, COSE_Sign1)` checkpoints (`RPC_STREAM_CHECKPOINT_TAG`); a request that
+does not ask is answered as before, and a route that does not stream is still one sealed message. The chain is `h0 =
+SHA-256(external_aad)`, `hi = SHA-256(h(i-1) || item_i)`; a checkpoint is `[seq, h_seq]` (the last: `[seq, h_seq, end]`)
+signed under the response binding's AAD, so a checkpoint of another response fails. **The terminal checkpoint is
+mandatory** (`end: true`, or the `RpcErrorBody`); a body without it is truncated, and it replaces the unsigned
+`Tag(48900)` so a forged error is detectable. A read error, half an item, non-CBOR bytes or an item leading with tag 48901
+also end in a signed error checkpoint; if signing fails the body just ends. Cadence: `EnvelopeLayerBuilder::stream_checkpoint(
+StreamCadence { items, bytes, interval })`, default 64 items, 32 KiB, 2 s, whichever first; zero is refused by `build`;
+`StreamCadence` is in `cratestack_core`. **Sign1 only:** a Mac0 envelope offers no chain sealer (`chain_sealer` is
+`Ok(None)`) and its stream is the sealed `406` as before. Not built: `@stream(checkpoint: 16|64|256)`, chain mode for an
+unsigned request under `Cratestack-Nonce`, for Mac0 and for subscriptions (#1020). The payload type bound for a chained
+answer is `application/cbor-seq`. Source: `crates/cratestack-cose/src/chain.rs`,
+`crates/cratestack-axum/src/envelope_layer/chain/`; tests `crates/cratestack-cose/tests/chain.rs`,
+`crates/cratestack-axum/src/envelope_layer/tests/chain*.rs`.
+
 **Placement.** Last `.layer(..)` on the generated router, applied **before**
 `nest` / `merge` (through `Router::layer`, so `MatchedPath` is set; wrapped
 around the whole app with a `ServiceBuilder` it sees no route, so plain traffic
@@ -846,7 +887,8 @@ Traps:
    `CoseEnvelope`'s inherent typed method and does not type-check (E0308).
    *(Unreleased on main, cratestack#1527)* A wrapper that does not also forward `seal_response_shared`
    still works, but seals through the copying path; see below.
-4. **Streams cannot be sealed yet** (ADR 0006 P1). A signed RPC subscription is
+4. **Streams cannot be sealed yet** (ADR 0006 P1; *unreleased on main, after 0.24.0*: chain mode signs a `@stream` answer for
+   a request that asks, with no client verification, see "Signed streams, chain mode" above). A signed RPC subscription is
    a **sealed `406`** before its handler runs, in `Required` and `Optional` alike,
    **unless the schema marks it `@frames(unsigned)`** *(since
    0.20.4, cratestack#1378)*: then the open is verified like a unary call and the

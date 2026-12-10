@@ -206,6 +206,26 @@ release is cut, move each item under its release heading.
   main, after 0.24.0)*. **Additive.** `envelope_layer::CompositeEnvelope::new(sign1, mac0)`, dispatch by leading CBOR
   tag (`0xd2` / `0xd1`), response in the request's form, `.unsigned_reply(CoseMode)` or a response to an unsigned
   request is a `500`. Owner: `cratestack-server` ("CompositeEnvelope").
+- **TypeScript REST `codec` option** (cratestack#996, PR #1543) *(unreleased on main, after 0.24.0)*. **Additive.**
+  `new CratestackRuntime(origin, { codec: "json" | "cbor" | CratestackRestCodec })`; JSON stays the default (unlike RPC);
+  `@cratestack/cbor` an optional peer; `jsonRestCodec`, `createCborRestCodec()`. Owner: `cratestack-clients`.
+- **TypeScript REST `<name>Stream`** (cratestack#997, PR #1548) *(unreleased on main, after 0.24.0)*. **Additive.**
+  `AsyncIterable<Item>` per list-returning procedure over `application/cbor-seq`; `CratestackRestStreamError`,
+  `CratestackRestTransportError`; needs the optional `@cratestack/cbor` peer; `--swr` function, no hook; a procedure `x`
+  beside `xStream` collides. Owner: `cratestack-clients`, with `cratestack-rpc`.
+- **Dart REST `<name>Streamed`** (cratestack#998, PR #1544) *(unreleased on main, after 0.24.0)*. **Additive.**
+  `Stream<T>` per list-returning procedure, mid-stream `Tag(48900)` as `CratestackRestException`; no Riverpod providers
+  yet. Owner: `cratestack-clients`, with `cratestack-rpc`.
+- **Signed streams, chain mode: server half** (cratestack#1008 first slice, PR #1545) *(unreleased on main, after
+  0.24.0)*. **Additive.** `Accept: application/vnd.cratestack.cose-seq+cbor-seq`, `Tag(48901)` checkpoints, mandatory terminal
+  checkpoint, `EnvelopeLayerBuilder::stream_checkpoint(StreamCadence)`, `CoseEnvelope::chain_sealer`; Sign1 only. **No
+  client verifies it** (#1009 open). Owner: `cratestack-server`.
+- **`window` replay mode for device keys** (cratestack#1014, PR #1546) *(unreleased on main, after 0.24.0)*. **Additive.**
+  `CoseEnvelope::server_windowed`, `ReplayWindowStore`, `InMemoryReplayWindowStore`, `RedisReplayWindowStore` (keys never
+  expire), `SqlxReplayWindowStore`. Server side only. Owner: `cratestack-server`.
+- **Signed offline queue** (cratestack#1015, PR #1550) *(unreleased on main, after 0.24.0)*. **Additive.** Rust client
+  `OfflineQueue` over `SqliteStateStore` (`OfflineQueueStore`); sign at creation, counter and bytes in one transaction,
+  `flush` -> `FlushReport`. No reply verification, no TypeScript / Dart / Redis queue. Owner: `cratestack-clients`.
 - **`insert_if_absent`: targetless and expression-index conflict targets, INSERT-only forms** (cratestack#1443, PR #1532)
   *(unreleased on main)*. **Additive.** `ConflictTarget::any()` (`ON CONFLICT DO NOTHING`) and
   `ConflictTarget::expression(&[..])` (Postgres and `cratestack-rusqlite`), `ConflictTarget` is now `#[non_exhaustive]`;

@@ -424,6 +424,42 @@ signs through `ExternalSigner::ed25519(&public_key, sign)`, beside `esp256`; the
 `crates/cratestack-client-rust/src/envelope/` and
 `crates/cratestack-client-rust/tests/cose_payload_types.rs`, `cose_seal_call.rs`.
 
+### Signed offline queue *(Rust client, unreleased on main, after 0.24.0, cratestack#1550, refs #1015)*
+
+**Rust and SQLite only** (no TypeScript, Dart, Redis or JSON-file queue), and **flush does not verify the reply**: the
+stored request digest and binding are not persisted, so the answer's signature is never checked. No `/rpc/batch` upload,
+no idempotency-key retry path. `cratestack::client_rust::OfflineQueue::new(envelope: ClientEnvelope, store: Arc<dyn
+OfflineQueueStore>)` (feature `cose`) with `cratestack_client_store_sqlite::SqliteStateStore::open(path)` as the store.
+`queue.enqueue(SealCall, url).await -> Result<u32, ClientError>` seals **now** under the device's next counter (the `cti`,
+see the `window` mode in `cratestack-server`) and stores the exact bytes and the headers the seal depends on;
+`queue.flush(&reqwest::Client).await -> Result<FlushReport, ClientError>` replays those bytes unchanged in counter order.
+The counter lives in the store (`OfflineQueueStore::last_counter`), and `OfflineQueueStore::enqueue` advances it and
+stores the item in one transaction, so a crash leaves both or neither and a counter is never reissued; if another writer
+takes the counter, `enqueue` reseals under the new one (at most eight tries, then `ClientError::State`); purging
+delivered items never lowers it. `FlushReport { delivered: Vec<u32>, rejected: Vec<Rejection { counter, status }>,
+stopped: Option<FlushStop { counter, reason }> }`: `2xx` delivered; `401` (a replay, a counter below the window or a bad
+signature, all the same coarse answer) and any other `4xx` but `408` / `429` are rejected for good and never retried, and
+the flush goes on; a transport error, `408`, `429` or `5xx` stops the flush and leaves the item pending, to be resent as
+the same bytes. The URL is fixed at enqueue (the seal binds the route). The envelope must sign with the device key (its
+`kid` names the counter). Supporting API: `cratestack_core::{OfflineQueueStore, QueuedRequest, QueueItem, QueueStatus,
+Enqueued}`, `CoseEnvelope::{kid, counter_cti, with_counter}`, `SealCall::counter`, `ClientEnvelope::kid`. Source:
+`crates/cratestack-client-rust/src/offline/`; tests `crates/cratestack-client-store-sqlite/tests/offline_queue_store.rs`,
+`offline_queue_flush.rs` (against `CoseEnvelope::server_windowed` with `InMemoryReplayWindowStore`).
+
+### Streamed procedures on the Dart REST client *(unreleased on main, after 0.24.0, cratestack#1544, refs #998)*
+
+Every procedure of a **REST** package that returns a plain list (`T[]`) gets `<name>Streamed(args)` returning `Stream<T>`
+beside the buffered `<name>`. It sends `Accept: application/cbor-seq` and yields each item as its bytes arrive; the body
+is never buffered. A mid-stream `Tag(48900)` ends the stream with `CratestackRestException` (`code`, `message`, `details`),
+a non-2xx answer throws the same before any item, one buffered array (`application/cbor`, JSON) is read in full and
+replayed item by item (so a plain `T[]` procedure without `@stream` gains no latency), and a body that stops inside an
+item is a `FormatException`. It reuses the RPC runtime's `CborSeqStreamTransformer` and `CratestackCborSeqScanner`;
+`CratestackHttpAdapter` takes the same optional `cborSeqDecoder:` as `CratestackRpcHttpAdapter`. The surface
+(`CratestackHttpAdapter.executeStream`, the client's `executeStream`) is emitted only for a schema with a list-returning
+procedure, and every REST package's adapter request builder gains a `stream:` flag. **Not done:** Riverpod stream
+providers, model list routes (`GET /<model>`). Not signed. Source:
+`crates/cratestack-client-dart/tests/streamed_procedures_rest.rs`, `tests/fixtures/streamed_procedures_rest_test.dart`.
+
 ### Signing requests from Dart *(since 0.15.4, cratestack#1151)*
 
 The generated Dart client sends **unsigned** requests. A server behind the COSE
@@ -542,6 +578,31 @@ into that procedure's tag list. The two transports dispatch differently on
 purpose: RPC endpoints call the resolved base query from inside `queryFn` so the
 wire response still goes through revival, and REST endpoints use
 `fakeBaseQuery()` and call this same package's REST client methods.
+
+### TypeScript REST: the `codec` option and `<name>Stream` *(unreleased on main, after 0.24.0, cratestack#1543 and #1548)*
+
+**`codec`** (#996). `new CratestackRuntime(origin, { codec })`, every REST preset: `"json"` (the **default**, unlike RPC, so
+an existing client is byte-identical and `@cratestack/cbor` stays an optional peer), `"cbor"` (loads `@cratestack/cbor`
+by dynamic `import()` on first use; if absent the call rejects before sending, naming the package, and the next call
+retries the load) or a `CratestackRestCodec` (`{ contentType, encode, decode }`). The codec's `contentType` is sent as
+`Accept` and, with a body, as `Content-Type`; a response in that type is decoded by it, the error envelope behind
+`CratestackHttpError` included. `jsonRestCodec` and `createCborRestCodec()` are exported. `compactKeys` stays inert under a
+non-JSON codec and `prepare()` / `executePrepared()` always speak JSON. Source:
+`crates/cratestack-client-typescript/tests/rest_cbor_generator.rs`, `rest_cbor_round_trip.rs`.
+
+**`<name>Stream`** (#997). Every list-returning (`T[]`, not `Page<T>`) procedure gets
+`client.procedures.<name>Stream(args, options)` returning `AsyncIterable<Item>` beside the buffered `<name>`; it sends
+`Accept: application/cbor-seq` and yields each item as its bytes arrive, revived like the buffered call (behind it,
+`CratestackRuntime.stream(method, path, options)`). A non-2xx answer throws `CratestackHttpError` from the first `next()`;
+the in-band `Tag(48900)` throws `CratestackRestStreamError` after the items already yielded; a dropped connection, a body
+ending inside an item and malformed CBOR throw `CratestackRestTransportError`; your own abort passes through; one buffered
+JSON or CBOR array is read in full and replayed (a plain `T[]` without `@stream` gains no latency). **Needs the optional
+`@cratestack/cbor` peer** (items are CBOR whatever `codec` says), loaded on first use. Presets: plain has the client
+method; `--swr` has a plain function `<name>Stream(runtime, args, options)` in `src/swr/procedures.ts` and no hook;
+`--tanstack`, `--rtk` and `--refine` add nothing (call the client method). The stream files are emitted only for a schema
+with a list-returning procedure. Model `list` routes are not streamed; signed streams and React hooks over a stream are not
+done. **Collision:** a procedure `<x>Stream` beside `<x>` collides and nothing checks it. Source:
+`crates/cratestack-client-typescript/tests/rest_cbor_seq_generator.rs`, `rest_cbor_seq_round_trip.rs`.
 
 ### Signing requests from TypeScript *(since 0.19.4, cratestack#1010)*
 
@@ -911,7 +972,8 @@ and `cratestack-client-store-redis`, plus `InMemoryStateStore` and
 `JsonFileStateStore` in the runtime. Wire one in with `.with_state_store(...)`.
 
 **`cratestack-client-store-sqlite` is an offline request journal, not the
-embedded ORM.** For on-device data see `cratestack-embedded`.
+embedded ORM.** For on-device data see `cratestack-embedded`. Its `SqliteStateStore` also implements `OfflineQueueStore` *(unreleased on main, after 0.24.0)*, the
+store behind the signed `OfflineQueue` (see "Signed offline queue").
 
 ## Keeping committed clients honest
 
