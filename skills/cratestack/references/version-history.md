@@ -219,7 +219,16 @@ release is cut, move each item under its release heading.
 - **Signed streams, chain mode: server half** (cratestack#1008 first slice, PR #1545) *(unreleased on main, after
   0.24.0)*. **Additive.** `Accept: application/vnd.cratestack.cose-seq+cbor-seq`, `Tag(48901)` checkpoints, mandatory terminal
   checkpoint, `EnvelopeLayerBuilder::stream_checkpoint(StreamCadence)`, `CoseEnvelope::chain_sealer`; Sign1 only. **No
-  client verifies it** (#1009 open). Owner: `cratestack-server`.
+  client verified it** until the next entry. Owner: `cratestack-server`.
+- **Signed streams, chain mode: Rust client verification** (cratestack#1009 Rust slice, PR #1553) *(unreleased on main,
+  after 0.24.0)*. **Additive, one behaviour change.** `CoseEnvelope::chain_verifier` / `ChainVerifier`, `ChainError`,
+  `ChainFrame`, `Checkpoint`, `ChainEnd`; `CratestackClient::with_stream_consumption(StreamConsumption::Verified |
+  Optimistic)` (default `Verified`, 16 MiB cap on unverified items); `EnvelopeError::StreamIncomplete`
+  (`envelope_stream_incomplete`); `StreamFrameKind`, `CborSeqChunkDecoder::feed_frames`; TypeScript
+  `classifyCborSeqFrame` / `RPC_STREAM_CHECKPOINT_TAG`; the Dart adapter refuses a checkpoint; `conformance/cbor-seq/*48901*`.
+  **Behaviour change:** a Sign1 client no longer refuses `*_streamed` / `call_streaming` with `StreamsUnsupported`; Mac0
+  still does. TypeScript, Dart and the Flutter FFI decoder verify nothing (#1009 open). Owner: `cratestack-clients`, with
+  `cratestack-server`.
 - **`window` replay mode for device keys** (cratestack#1014, PR #1546) *(unreleased on main, after 0.24.0)*. **Additive.**
   `CoseEnvelope::server_windowed`, `ReplayWindowStore`, `InMemoryReplayWindowStore`, `RedisReplayWindowStore` (keys never
   expire), `SqlxReplayWindowStore`. Server side only. Owner: `cratestack-server`.
@@ -228,7 +237,7 @@ release is cut, move each item under its release heading.
   `flush` -> `FlushReport`. No reply verification, no TypeScript / Dart / Redis queue. Owner: `cratestack-clients`.
 - **Flutter runtime under an envelope** (cratestack#1011 unary half, PR #1551) *(unreleased on main, after 0.24.0)*. **Additive.**
   `FlutterRuntime::with_envelope(config, &FlutterClientEnvelope, OP_CONTRACTS)`, `FlutterRuntimeEnvelope::CoseMac0`; unary calls
-  only, streams refused (`envelope_streams_unsupported`) until #1009. Owner: `cratestack-clients`.
+  only, streams refused (`envelope_streams_unsupported`; the Rust client verifies chains since #1553, the Flutter decoder does not). Owner: `cratestack-clients`.
 - **`insert_if_absent`: targetless and expression-index conflict targets, INSERT-only forms** (cratestack#1443, PR #1532)
   *(unreleased on main)*. **Additive.** `ConflictTarget::any()` (`ON CONFLICT DO NOTHING`) and
   `ConflictTarget::expression(&[..])` (Postgres and `cratestack-rusqlite`), `ConflictTarget` is now `#[non_exhaustive]`;
@@ -1231,7 +1240,7 @@ Skills mark it *(since 0.15.0)*.
   (`EnvelopeError::Unverified` otherwise); an unsealed answer is
   `EnvelopeError::Unsigned { status }` and its body is never read, so a proxy
   cannot downgrade the client. Streamed entry points and subscriptions fail
-  locally with `EnvelopeError::StreamsUnsupported`; redirects are never
+  locally with `EnvelopeError::StreamsUnsupported` (*unreleased on main, after 0.24.0*: a Sign1 client reads streamed calls as a verified chain, cratestack#1553); redirects are never
   followed; a `JsonCodec` client refuses an envelope (`BadInput`); a sealed
   request carries a fresh `cti`, so a retry layer must send the call again
   through the client, not replay bytes. `ExternalSigner::esp256(public_key_sec1,
