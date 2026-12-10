@@ -239,7 +239,7 @@ These are hard `compile_error!`s at macro expansion, not runtime surprises:
 | `extension pgvector` / `extension postgis` | Postgres-only, rejected regardless of features |
 | an `mcp { }` block, `@mcp(tool)`, or `@@mcp(resource: …)` *(since 0.13.0)* | MCP needs policy enforcement, which embedded does not do; rejected permanently |
 | `extension webtransport { }` *(since 0.17.1)* / `extension websocket { }` *(since 0.18.0)* | Server subscription bindings; the embedded role serves no subscriptions, so the block could only be a silent no-op |
-| composite `@@id([...])` | Rejected by all three entry macros |
+| composite `@@id([...])` | Rejected by `include_embedded_schema!` (the typed builders exist for `include_server_schema!(.., db = Postgres)` only *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*) |
 | a `Decimal` field with no `decimal = …` macro argument | Backend must be chosen explicitly |
 
 And these are **silently skipped** rather than rejected — the more dangerous

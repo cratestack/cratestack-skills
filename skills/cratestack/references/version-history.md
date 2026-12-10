@@ -106,6 +106,14 @@ each step's breaking changes assume the one before:
 When something lands on `main` and not in a release, mark it *(unreleased on main)* and list it here; when the
 release is cut, move each item under its release heading.
 
+- **Composite primary keys: typed Postgres builders** (cratestack#1449, PR #1565) *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*
+  **Additive.** `@@id([a, b])` compiles under `include_server_schema!(.., db = Postgres)` only: generated
+  `models::<Model>Key` (named fields, `new(..)`, `From<tuple>`), `PgKey` trait (`cratestack-sqlx`, re-exported by
+  `cratestack-pg`), `find_unique` / `create` / `update` / `delete` / `upsert` / `claim` and the `bind(ctx)` paths;
+  `ModelDescriptor::composite_key_columns` / `with_composite_key`, `ReadSource::key_columns()`. No REST routes, RPC ops,
+  `OPS` / `ROUTE_TRANSPORTS` entries or client methods for a composite model; batch ops keep the scalar bound;
+  `db = None`, embedded, client macro and CLI generators still refuse `@@id`. Owner: `cratestack-server`
+  ("Composite primary keys").
 - **Embedded stores bootstrap and delete themselves** (cratestack#1526, refs #1382) *(unreleased on main)*.
   **Additive.** `include_embedded_schema!` emits `cratestack_schema::store`: `plan()`, `bootstrap(&mut conn)`,
   `bootstrap_or_reset`, `open(path)`, `open_or_reset(path)`. One transaction creates the tables and the schema's
@@ -1651,7 +1659,7 @@ skills mark them *(since 0.13.0)*. The framework's 0.13.0 section lists more.
 ## Things that are declared but inert — check before assuming a version fixed it
 
 As of 0.19.1, each of these parses, validates, and then does nothing. Re-checked against the
-`v0.19.1` source: `@@id([...])` is still refused by every entry macro
+`v0.19.1` source (before #1565, see "Unreleased"): `@@id([...])` is still refused by every entry macro
 (`cratestack-macros/src/include/parse.rs`, `reject_composite_primary_keys`), `@@retain` still
 only fills the descriptor's `retention_days` that nothing calls, `prefer_for` is still read by
 nothing (`cratestack-studio/src/lib.rs` says so), the batch frame's `idem` is still a field of
@@ -1665,8 +1673,9 @@ and 0.19.1:
 - `@@retain(days: N)` — descriptor metadata; no GC job exists.
 - `prefer_for` in `studio.toml` — parsed and never consulted.
 - The per-frame `idem` field on `/rpc/batch` — decoded and never read.
-- `@@id([a, b])` — parses, emits correct DDL, then every entry macro rejects it
-  (issue #136).
+- `@@id([a, b])` — parses and emits correct DDL; through 0.24.0 every entry macro rejected it (issue #136). On main
+  *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)* only `include_server_schema!(.., db = Postgres)` accepts it, with typed builders and no REST/RPC/client surface;
+  every other entry macro and the CLI generators still refuse it (issue #1449).
 - The five `batch_*` ORM primitives — complete, and reachable from no generated
   route.
 - `@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556; generated producers and Rust client resume,

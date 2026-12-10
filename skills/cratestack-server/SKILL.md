@@ -171,6 +171,39 @@ Runtime, under `db = Postgres`: `Cratestack::builder(pool)` →
 and, when the schema has them, `db.subscriptions()` *(since 0.17.1)* and `db.topics()`
 *(since 0.18.0)* (see "Events and the outbox" below).
 
+## Composite primary keys: `@@id([a, b])` *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*
+
+Under `include_server_schema!("…", db = Postgres)` **only**, a model with `@@id([a, b])` compiles. The macro emits
+`models::<Model>Key`: one `pub` named field per key column in declaration order, `new(..)`, and `From<(A, B)>`. It
+implements `PgKey` (`cratestack-sqlx`, re-exported by `cratestack-pg`), which the single-row builders take instead of
+`Type + Encode`. From `crates/cratestack-pg/tests/composite_key.rs` (fixture `tests/fixtures/composite_key.cstack`,
+`@@id([jobId, seq])` on `JobTransition`):
+
+```rust
+use cratestack_schema::models::JobTransitionKey;
+
+db.job_transition().find_unique(JobTransitionKey::new(1, 2)).run_in_tx(&mut tx, &ctx).await?;
+db.job_transition().find_unique((2, 1).into()).run_in_tx(&mut tx, &ctx).await?;   // tuple -> key
+db.job_transition()
+    .update(JobTransitionKey::new(1, 2))
+    .set(UpdateJobTransitionInput { state: Some("done".to_owned()), ..Default::default() })
+    .run_in_tx(&mut tx, &ctx)
+    .await?;
+db.job_transition().bind(operator(1)).delete(JobTransitionKey::new(5, 1)).run().await?;
+```
+
+Supported: `find_unique`, `create`, `update`, `delete`, `upsert` (pool, `bind(ctx)`, `run_in_tx`), `claim`; policies, the
+`@version` probe and the audit before-image key on every key column; `update_many` / `delete_many` /
+`insert_if_absent` use the whole key; `find_many` tie-breaks on every key column.
+
+**Not supported, and do not write it:**
+- No REST routes, RPC ops, `OPS` / `ROUTE_TRANSPORTS` entries or generated client methods for a composite model, in
+  any client generator.
+- `db = None`, `include_embedded_schema!`, `include_client_schema!` and the CLI generators still reject `@@id([...])`
+  (the message names issue #1449).
+- Batch operations keep the scalar key bound: a composite key is a compile error there.
+- No composite foreign keys (a relation has one local field and one reference).
+
 ## Building the pool: `PgPoolConfig` *(since 0.20.2, cratestack#1385)*
 
 `Cratestack::builder(pool)` takes a `PgPool`. Build it with `cratestack::PgPoolConfig`
