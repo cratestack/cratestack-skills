@@ -685,6 +685,18 @@ runs, under `Required` and `Optional` alike, and an unsigned one under
 it signed. A signed `@stream` call is not refused: it is answered as one sealed
 CBOR array.
 
+**`400` on `Cratestack-Resume`** *(unreleased on main, after 0.24.0, cratestack#1556, refs #1019)*. Sealed, before the handler
+runs. Three messages say what to fix: "this operation cannot be resumed: only a `@stream(resumable)` procedure accepts
+`Cratestack-Resume`" (mark the procedure, and check the layer was given `RESUMABLE_STREAMS`, which the generated
+`envelope_layer` does and a hand-built layer needs `.resumable_streams(..)` for), "needs a signed stream" (send `Accept:
+application/vnd.cratestack.cose-seq+cbor-seq`), and "resumes a signed stream only: sign the request". Every other cause is one
+message, "not a resumable checkpoint this server issued to you for this request", on purpose: an empty, oversized (over 8 KiB),
+malformed or repeated header, a forged or tampered checkpoint, another principal's, another operation, parameters, query or
+contract, a terminal checkpoint, one with no cursor, a Mac0 envelope, or a signer without `own_verify_key`
+(`ServiceKeySigner`). Resume from the last **intermediate** checkpoint of the **same** principal and request; if it is
+refused, restart the stream. Resuming that works but repeats items: the handler ignores `ResumeFrom`. A generated
+`@stream(resumable)` procedure cannot get its cursor yet (see `cratestack-server`).
+
 **A signed open of an `@frames(unsigned)` subscription is still a sealed `406`**
 *(since 0.20.4)*. The `406` has two causes now: the subscription
 is not marked (the layer holds no `SUBSCRIPTION_FRAMES` row for it, e.g. a
@@ -707,6 +719,15 @@ handler under any policy whose `unresolved_mode` is not strict (for example
 closes. Under `policy(UnsignedRequestSealedReply)` an unsigned `POST` to a subscribe route
 changes from a `405` to the unsigned sealed-reply path (an unsigned `406`, before the
 handler runs). Sign it, or use `GET` where the policy allows an unsigned subscribe.
+
+**`fetch_pinned_server_keys` / `pin_server_keys` fail, or a signed response is `Unverified`** *(unreleased on main, after 0.24.0, cratestack#1557, refs #1012)*.
+`ClientError::BadInput` "pinned no server keys": the enrolment response's `server_key_thumbprints` is empty, so the server
+pinned nothing (fill it with `pin_of(&key)` for every signing key). `InvalidResponse`: the key-set request was not a `2xx` of
+`application/cose-key-set`, or exceeded `MAX_KEY_SET_BYTES` (16 KiB), or hit a redirect (none is followed): mount
+`cose_keys_router` outside the envelope layer at the base URL you pass. `Codec`: a malformed pin, a key set that does not
+decode, or no published key whose thumbprint was pinned (the client was handed the wrong set, or the server rotated without the
+old pin). A response signed by a published key that is not pinned is `EnvelopeError::Unverified` by design: the pin is the
+trust anchor, never the served set. Re-pin after a rotation that added a key the device never pinned.
 
 **A generated client refuses a subscription locally, sending nothing** *(since 0.20.4,
 cratestack#1378)*. A client that holds an envelope opens only a subscription marked `@frames(unsigned)`.
