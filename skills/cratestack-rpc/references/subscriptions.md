@@ -234,6 +234,29 @@ The frames, admission, `OriginPolicy` and the session registry live in
 `cratestack_core::subscription_wire`. `cratestack-webtransport` re-exports them
 unchanged.
 
+## Capping concurrent HTTP streams *(unreleased on main, cratestack#1520)*
+
+The rate limit bounds how fast streams open, not how many one principal holds. `SubscribeStreamCap` (in
+`cratestack::rpc`; source `crates/cratestack-axum/src/rpc/stream_cap.rs`, tests in its `tests.rs`) is an **opt-in**
+cap on concurrent HTTP streams, **off by default** (no cap installed, nothing counted):
+
+```rust
+let app = router.layer(axum::Extension(SubscribeStreamCap::new(4))); // an extension, like TrustedProxyConfig
+```
+
+- `new(n)`: `n` streams per principal; `0` refuses every stream. `.with_principal_key(fn(&CratestackContext) -> Option<String>)`
+  changes the key. Default key `default_principal_key`, else (anonymous) the client IP, else the peer address.
+- **Counted per binding**: the HTTP cap has its own registry; a key's HTTP streams are not added to its WebSocket or
+  WebTransport sessions, whose limits are unchanged. Clones of one cap share the count.
+- Applies to the four generated subscribe handlers, on SSE and cbor-seq. MCP is exempt (ADR 0002 D5).
+- Over the cap: admitted after authentication, before the subscription opens, so a JSON error before any frame,
+  `resource_exhausted` (HTTP 429, REST `TOO_MANY_REQUESTS`). No client change: retry the open with jittered backoff.
+- The response stream holds the slot, so it frees however the stream ends (server end, error frame, client
+  disconnect, revocation, lifetime).
+- Generated code calls `admit_subscribe_stream` and `serve_subscription_admitted`: rebuild the crate against the
+  release that ships it. A signed `@frames(unsigned)` open is counted too: the `GET` and the signed `POST` to
+  `/rpc/subscribe/{op_id}` both admit through the same generated step.
+
 ## The `application/cbor-seq` binding *(since 0.20.3, cratestack#1001)*
 
 Source of truth: `docs/design/subscriptions-websocket.md` §7.3 and the framework `CHANGELOG.md` (`## 0.20.3`). Before this, HTTP subscriptions were SSE only.
@@ -257,6 +280,8 @@ Source of truth: `docs/design/subscriptions-websocket.md` §7.3 and the framewor
   else (or none) is JSON.
 - **Bounds**: the credential-expiry cut-off and the open rate limit apply (shared with SSE).
   `SessionRegistry::admit` (the per-principal cap) is WebSocket and WebTransport only; SSE and cbor-seq do not use it.
+  *(unreleased on main, cratestack#1520)* The separate, opt-in `SubscribeStreamCap` caps concurrent HTTP streams:
+  see "Capping concurrent HTTP streams" below.
 - **Server types** in `cratestack::rpc`: `SubscribeBinding::CborSeq`, `SubscribeBinding::codec()` ->
   `SubscribeCodec`, `encode_subscription_cbor_seq_response`,
   `decode_subscribe_open_body`; the media type is the existing `cratestack::CBOR_SEQUENCE_CONTENT_TYPE`, at the crate root (not under `rpc`) on both the `cratestack-pg` and `cratestack-api` facades (no new constant). Generated handlers pass `binding.codec()` where they passed `SseCodec`
