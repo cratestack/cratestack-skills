@@ -80,6 +80,16 @@ newtype over `i64`) in Rust. A user `type`, `model` or `enum` named `BigInt` is 
 duplicate-name error. Wire form, policies and the rest of the contract:
 [cratestack-clients](../cratestack-clients/SKILL.md). On 0.15.3 and earlier there is no
 `BigInt`: `Int` is the only 64-bit integer.
+
+**`Int @db.SmallInt` / `Int @db.Integer`** *(unreleased on main, after 0.24.0, cratestack#1579, refs #1448)* bind a model to an existing `smallint` / `integer`
+Postgres column without altering it: `@db.SmallInt` is `SMALLINT` and Rust `i16`, `@db.Integer` is `INTEGER` and
+`i32`; a plain `Int` stays `BIGINT` / `i64`. They go on an `Int` or `Int?` model field on a `postgresql` datasource
+(a mixin, `type` or `view` field does not take them). Refused, naming the field: on any other type, on `Int[]`, on a
+`sqlite` datasource (SQLite integers are all 64-bit), both widths at once, beside `@version`, and with a `@default`
+the column cannot hold. `@range` works as on `Int`. `Int(16)` is not a type. A request value outside the column's range
+is a client error on REST and RPC, JSON and CBOR, never a wrap. The Rust client uses `i16` / `i32`; TypeScript is
+`number` and Dart is `int` (no codegen change). Migration and introspection: `cratestack-migrations`. Details:
+[references/attributes.md](references/attributes.md).
 **`Date` is not a type** (the docs site shows it in one snippet; that snippet
 would not parse). There is no `@db.JsonB`; use the `Json` scalar.
 

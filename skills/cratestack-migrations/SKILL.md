@@ -156,7 +156,7 @@ old default is dropped first, then re-set), classified **lossy**, so it needs
 `UPDATE … SET col = CASE col WHEN 'A' THEN 1 … END`. Removing a variant (or retiring an ordinal)
 is Blocking, for string enums too: `up.pre.sql` gets `UPDATE t SET col = <a value the enum keeps>
 WHERE col IN (…)`. Limit: `baseline` against a live database reports drift on an ordinal column
-(`SMALLINT` is unmapped).
+(an ordinal enum is stored as `SMALLINT`; since the `int2` mapping below, a live `smallint` is not reported as drift from one).
 
 *(since 0.17.0, cratestack#1209)* `@default(auth().field)` is never written to DDL (through 0.16.0 it
 was emitted as `DEFAULT auth().field`), and a snapshot written by an older cratestack is read back
@@ -167,6 +167,11 @@ no default. `migrate baseline` reads Postgres's `now()` and `gen_random_uuid()` 
 `@default(uuidv7())` *(unreleased on main, after 0.24.0, cratestack#1575, refs #1452)*: the migration writes `DEFAULT uuidv7()` (PostgreSQL 18, so the schema must set
 `datasource db { postgres_min_version = 18 }`); `migrate baseline` reads `uuidv7()` back as the builtin. Unset
 `postgres_min_version` keeps the SQL unchanged.
+
+`Int @db.SmallInt` / `Int @db.Integer` *(unreleased on main, after 0.24.0, cratestack#1579, refs #1448)*: the migration writes `SMALLINT` / `INTEGER` (a plain `Int` is `BIGINT`).
+`migrate baseline` reads `int2` / `int4` back as `Int @db.SmallInt` / `Int @db.Integer` (they were unmapped), so an
+`Int` field over a live `int4` column is reported as drift: add the attribute to bind it. `int2[]` / `int4[]` stay
+unmapped. Narrowing an existing `BIGINT` column to one of them is a forward-only (destructive) migration.
 
 *(since 0.17.0, cratestack#1234)* a literal default is written as the SQL literal it stands for:
 strings single-quoted (`@default("draft")` → `DEFAULT 'draft'`, inner quotes doubled), on both

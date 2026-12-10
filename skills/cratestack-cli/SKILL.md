@@ -96,6 +96,10 @@ before the step fails:
   "diagnostics": [ { "message": "…", "file": "…", "line": 12, "start": 240, "end": 252 } ] }
 ```
 
+`check` also refuses an ambiguous policy string literal *(unreleased on main, after 0.24.0, cratestack#1576, refs #1392)*,
+with the macros' message naming the term, at the attribute's file and line (exit 1); `contract ops` does not refuse it
+and still lists the rule under `unanalysed`.
+
 `line` is 1-based; `start`/`end` are byte offsets. **`check` reports the first error
 only**, in both modes, so `diagnostics` holds at most one entry: fix it and run again
 (`crates/cratestack-cli/src/cli_support.rs` builds the array from one `SchemaError`;

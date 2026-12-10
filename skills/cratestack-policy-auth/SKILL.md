@@ -139,7 +139,7 @@ Terms combined with `&&`, `||` and parentheses.
 element splits, and `cratestack contract ops` shares it. A literal containing `&&`, `||`, `==`, `!=`, `(`, `)`, a
 backslash (`\`) or **a quote of the other kind** (`"it's"`, `'say "hi"'`), and a literal that is never closed, is a
 **compile error** naming the term and the offending text ("policy term `…` is ambiguous", "unterminated string
-literal in policy term `…`"). `cratestack contract ops` marks such a rule `unanalysed`. **Breaking:** these compiled
+literal in policy term `…`"). `cratestack contract ops` marks such a rule `unanalysed`. `cratestack check` refuses it too *(unreleased on main, after 0.24.0, cratestack#1576, refs #1392)*: it runs every model and view `@@allow` / `@@deny` and every procedure, subscription and query `@allow` / `@deny` through the macros' reader (`cratestack_policy::parse_policy_ast`), exit 1, naming the term, file and line, in human and `--format json` output. **Breaking:** these compiled
 before, and read differently (`label == "(x" || published || label == ")"` was one comparison, not the three-way OR it
 looks like); refusing them means no policy changes meaning on upgrade. Reword the literal, or compare against an enum
 value or a field. Commas, brackets, a lone `=`, `&` or `|` inside a literal are plain values, and a bracket inside a
