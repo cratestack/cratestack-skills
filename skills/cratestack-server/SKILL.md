@@ -768,7 +768,7 @@ envelope fits; a windowed and a `nonce` Sign1 envelope together do not. Source: 
 
 **Signed streams, chain mode** *(unreleased on main, after 0.24.0, cratestack#1545, refs #1008, first slice)*.
 **This paragraph is the server half.** The Rust client verifies the checkpoints *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)* (`cratestack-clients`, "Signed streams
-(Rust)"); TypeScript and Dart do not (#1009 stays open for them), so do not tell a user their TypeScript, Dart or Flutter
+(Rust)"), and so does the TypeScript client *(cratestack#1559, refs #1010; "Signed streams (TypeScript)")*; Dart and Flutter do not (#1009 stays open for them), so do not tell a user their Dart or Flutter
 client can read a signed stream. The reusable verifier is `CoseEnvelope::chain_verifier` (`ChainVerifier`, `ChainError`). A signed request whose `Accept` names
 `application/vnd.cratestack.cose-seq+cbor-seq` (`COSE_SEQ_MEDIA_TYPE`) gets a `@stream` answer, REST and RPC, as the bare
 cbor-seq items the handler wrote plus `Tag(48901, COSE_Sign1)` checkpoints (`RPC_STREAM_CHECKPOINT_TAG`); a request that
@@ -781,7 +781,10 @@ also end in a signed error checkpoint; if signing fails the body just ends. Cade
 StreamCadence { items, bytes, interval })`, default 64 items, 32 KiB, 2 s, whichever first; zero is refused by `build`;
 `StreamCadence` is in `cratestack_core`. **Sign1 only:** a Mac0 envelope offers no chain sealer (`chain_sealer` is
 `Ok(None)`) and its stream is the sealed `406` as before. Not built: `@stream(checkpoint: 16|64|256)` (refused by the parser), chain mode for an
-unsigned request under `Cratestack-Nonce`, for Mac0 and for subscriptions (#1020). The payload type bound for a chained
+unsigned request under `Cratestack-Nonce` and for Mac0. **Subscriptions are built** *(cratestack#1561, refs #1020)*: a signed open of a
+subscription whose `Accept` names `COSE_SEQ_MEDIA_TYPE` is served as a chain, marked `@frames(unsigned)` or not (frames `ready` / `next` /
+`err` / `end` / keep-alive `null` are the items; `ready` is checkpointed at once, a quiet one on the 2 s interval; terminal checkpoint
+mandatory; Mac0 is the sealed `406`); see `cratestack-rpc`, `references/subscriptions.md`. The payload type bound for a chained
 answer is `application/cbor-seq`. Source: `crates/cratestack-cose/src/chain.rs`,
 `crates/cratestack-axum/src/envelope_layer/chain/`; tests `crates/cratestack-cose/tests/chain.rs`,
 `crates/cratestack-axum/src/envelope_layer/tests/chain*.rs`.
@@ -924,9 +927,10 @@ Traps:
    *(Unreleased on main, cratestack#1527)* A wrapper that does not also forward `seal_response_shared`
    still works, but seals through the copying path; see below.
 4. **Streams cannot be sealed yet** (ADR 0006 P1; *unreleased on main, after 0.24.0*: chain mode signs a `@stream` answer for
-   a request that asks, verified by the Rust client only, see "Signed streams, chain mode" above). A signed RPC subscription is
+   a request that asks, verified by the Rust and TypeScript clients, see "Signed streams, chain mode" above). A signed RPC subscription is
    a **sealed `406`** before its handler runs, in `Required` and `Optional` alike,
-   **unless the schema marks it `@frames(unsigned)`** *(since
+   **unless the open asks for a chain** (`Accept` names `application/vnd.cratestack.cose-seq+cbor-seq`, *unreleased on main, cratestack#1561*)
+   **or the schema marks it `@frames(unsigned)`** *(since
    0.20.4, cratestack#1378)*: then the open is verified like a unary call and the
    stream that answers is plain (`Cratestack-Frames: unsigned`), bounded by
    `.max_signed_stream_life(Duration)` on the builder (default one hour; `build` refuses zero and

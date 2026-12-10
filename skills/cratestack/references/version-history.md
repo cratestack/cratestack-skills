@@ -227,8 +227,19 @@ release is cut, move each item under its release heading.
   (`envelope_stream_incomplete`); `StreamFrameKind`, `CborSeqChunkDecoder::feed_frames`; TypeScript
   `classifyCborSeqFrame` / `RPC_STREAM_CHECKPOINT_TAG`; the Dart adapter refuses a checkpoint; `conformance/cbor-seq/*48901*`.
   **Behaviour change:** a Sign1 client no longer refuses `*_streamed` / `call_streaming` with `StreamsUnsupported`; Mac0
-  still does. TypeScript, Dart and the Flutter FFI decoder verify nothing (#1009 open). Owner: `cratestack-clients`, with
+  still does. Dart and the Flutter FFI decoder verify nothing (#1009 open); TypeScript verifies since #1559 (next entries). Owner: `cratestack-clients`, with
   `cratestack-server`.
+- **TypeScript verifies signed streams and pins server keys** (cratestack#1010, PR #1559) *(unreleased on main, after 0.24.0)*.
+  **Additive, one behaviour change.** `client.openStream`, `CoseStreamOpener`, `CoseChunkFeeder`, `createSealedStreamLink`,
+  `pinnedServerKeys(keyset, pins)`; `sealedFetch` / `createSealedFetch` seal a `POST` that asks for `application/cbor-seq` as a chain
+  stream (it threw `misuse` before). Items released only after a covering checkpoint verified, 16 MiB uncovered cap, Sign1 only; WASM and
+  napi exports of the verifier. Owner: `cratestack-clients`, with `cratestack-server` and `cratestack-troubleshooting`.
+- **Signed subscriptions: chain mode, server and Rust client** (cratestack#1020, PR #1561) *(unreleased on main, after 0.24.0)*.
+  **Additive.** A signed open with `Accept: application/vnd.cratestack.cose-seq+cbor-seq` is served as a chain (REST and RPC, marked or
+  not; `ready` checkpointed at once, quiet streams on the 2 s interval, keep-alive `null`s are items, terminal checkpoint mandatory,
+  Mac0 sealed `406`); the Rust client reads an unmarked subscription as a chain under `Auto` / `CborSeq` with Sign1 and CBOR. No schema
+  syntax. SSE and `@frames(unsigned)` unchanged. **TypeScript and Dart do not read it yet.** Owner: `cratestack-rpc`
+  (`references/subscriptions.md`), with `cratestack-clients`, `cratestack-server` and `cratestack-troubleshooting`.
 - **`window` replay mode for device keys** (cratestack#1014, PR #1546) *(unreleased on main, after 0.24.0)*. **Additive.**
   `CoseEnvelope::server_windowed`, `ReplayWindowStore`, `InMemoryReplayWindowStore`, `RedisReplayWindowStore` (keys never
   expire), `SqlxReplayWindowStore`. Server side only. Owner: `cratestack-server`.
@@ -250,7 +261,7 @@ release is cut, move each item under its release heading.
 - **Rust client fetches and pins the server's COSE keys** (cratestack#1012 second slice, PR #1557) *(unreleased on main,
   after 0.24.0)*. **Additive** (feature `cose`). `fetch_pinned_server_keys`, `pin_server_keys`, `MAX_KEY_SET_BYTES` (16 KiB);
   trust is the pinned thumbprint, never the served set. No enrolment flow calls them; generated TypeScript and Dart do not
-  fetch or pin yet (#1012 open). Shared kid vectors asserted in Rust, TypeScript and Dart. Owner: `cratestack-clients`, with
+  fetch or pin yet (#1012 open); TypeScript has `pinnedServerKeys` since #1559. Shared kid vectors asserted in Rust, TypeScript and Dart. Owner: `cratestack-clients`, with
   `cratestack-server` and `cratestack-troubleshooting`.
 - **`insert_if_absent`: targetless and expression-index conflict targets, INSERT-only forms** (cratestack#1443, PR #1532)
   *(unreleased on main)*. **Additive.** `ConflictTarget::any()` (`ON CONFLICT DO NOTHING`) and

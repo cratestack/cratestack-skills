@@ -394,11 +394,14 @@ procedure cannot yet receive its cursor and no client sends the header; the rule
 REST serves the same `application/cbor-seq` for a list-returning procedure, and the generated REST clients read it
 incrementally: Rust `<procedure>_streamed`, TypeScript `<name>Stream` (needs the optional `@cratestack/cbor` peer) and
 Dart `<name>Streamed` *(the last two unreleased on main, after 0.24.0, cratestack#1548 and #1544)*; the last two
-are in `cratestack-clients`. A **signed** request can read it as a stream only through the Rust clients *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)*: chain mode answers a
+are in `cratestack-clients`. A **signed** request can read it as a stream only through the Rust and TypeScript clients *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009; TypeScript cratestack#1559, refs #1010)*: chain mode answers a
 signed request that asks for `application/vnd.cratestack.cose-seq+cbor-seq` with signed checkpoints, and the Rust client
 (`post_list_streamed`, `<procedure>_streamed`, `call_streaming`, Sign1 envelope) verifies them in `Verified` or `Optimistic`
-mode; the TypeScript and Dart clients do not verify and refuse a checkpoint (`cratestack-server`, "Signed streams, chain
-mode"; `cratestack-clients`, "Signed streams (Rust)").
+mode; the TypeScript client verifies through `streamLinks: [createSealedStreamLink({ cose, contracts })]` (or `createSealedFetch` for a
+REST `POST` asking for `application/cbor-seq`), releasing items only after the covering checkpoint verified; Dart does not verify and
+refuses a checkpoint (`cratestack-server`, "Signed streams, chain mode"; `cratestack-clients`, "Signed streams (Rust)" and
+"Signed streams (TypeScript)"). A plain TypeScript `stream()` is not sealed. A **signed subscription** is a chain too when the client asks
+for it with `Accept: application/vnd.cratestack.cose-seq+cbor-seq` (`references/subscriptions.md`).
 
 *(unreleased on main, cratestack#1525)* The generated Rust **REST** client reads a list procedure through
 `<procedure>_streamed` (`ClientStream<Item>`); the RPC client's `call_streaming` is unchanged. See

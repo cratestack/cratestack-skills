@@ -697,6 +697,13 @@ contract, a terminal checkpoint, one with no cursor, a Mac0 envelope, or a signe
 refused, restart the stream. Resuming that works but repeats items: the handler ignores `ResumeFrom`. A generated
 `@stream(resumable)` procedure cannot get its cursor yet (see `cratestack-server`).
 
+**A signed open of an unmarked subscription is a sealed `406`, unless it asks for a chain** *(unreleased on main, after 0.24.0,
+cratestack#1561, refs #1020)*. Send `Accept: application/vnd.cratestack.cose-seq+cbor-seq` with a Sign1 envelope and the
+subscription is served as a signed chain, marked or not. The Rust client does this on its own for an unmarked subscription under `Auto` /
+`CborSeq`; TypeScript and Dart do not yet. A Mac0 envelope still gets the `406`. Rust chain subscription errors: `StreamIncomplete`
+(cut before the terminal checkpoint, even right after `end`), `Unverified` (a tampered, dropped, reordered or injected frame),
+`Unsigned` (plain `application/cbor-seq` came back).
+
 **A signed open of an `@frames(unsigned)` subscription is still a sealed `406`**
 *(since 0.20.4)*. The `406` has two causes now: the subscription
 is not marked (the layer holds no `SUBSCRIPTION_FRAMES` row for it, e.g. a
@@ -726,7 +733,7 @@ pinned nothing (fill it with `pin_of(&key)` for every signing key). `InvalidResp
 `application/cose-key-set`, or exceeded `MAX_KEY_SET_BYTES` (16 KiB), or hit a redirect (none is followed): mount
 `cose_keys_router` outside the envelope layer at the base URL you pass. `Codec`: a malformed pin, a key set that does not
 decode, or no published key whose thumbprint was pinned (the client was handed the wrong set, or the server rotated without the
-old pin). A response signed by a published key that is not pinned is `EnvelopeError::Unverified` by design: the pin is the
+old pin). TypeScript: `pinnedServerKeys(keyset, pins)` follows the same rule and throws `CoseFailure` `misuse` for a malformed set or pin or none pinned. A response signed by a published key that is not pinned is `EnvelopeError::Unverified` by design: the pin is the
 trust anchor, never the served set. Re-pin after a rotation that added a key the device never pinned.
 
 **A generated client refuses a subscription locally, sending nothing** *(since 0.20.4,
@@ -734,7 +741,7 @@ cratestack#1378)*. A client that holds an envelope opens only a subscription mar
 Rust: `EnvelopeError::StreamsUnsupported` (`envelope_streams_unsupported`) for an unmarked subscription
 (a model feed is never marked), a `WebSocket` / `WebTransport` pin, a REST route on `wasm32`, or (through 0.24.0; *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)* now only with a Mac0 envelope or a
 non-CBOR codec) a `*_streamed` / `@stream` call. TypeScript: a `CratestackSubscriptionError` with code
-`streams_unsupported` for an unmarked subscription or a `"websocket"` / `"webtransport"` pin when
+`streams_unsupported` for an unmarked subscription (the Rust client reads one as a chain since cratestack#1561; TypeScript does not yet) or a `"websocket"` / `"webtransport"` pin when
 `subscriptions.seal` is set. Dart: a `CratestackSubscriptionException` with code `streams_unsupported`, but only when
 `CratestackSubscriptionOptions(sealsSubscriptions: true)` is set (the same cases, thrown before anything is connected
 or sent). Fix: mark the subscription `@frames(unsigned)` (and use `SubscriptionTransport::Sse`
@@ -766,7 +773,8 @@ for the same setup, so do not retry them.
 **TypeScript `CoseFailure` `misuse` opening a subscription signed** *(since 0.20.4)*:
 `createSealedSubscriptions` is RPC only. A REST route cannot be opened sealed from `fetch` (a `GET` with a body,
 cratestack#1407); use `transport rpc`, or a Rust client on a native target. `createSealedFetch` also refuses
-(`misuse`, before any `fetch`) any call whose `Accept` names a stream type. `SealRequired` there means the op has
+(`misuse`, before any `fetch`) a call whose `Accept` names `text/event-stream`; one that asks for `application/cbor-seq` is sealed as a
+chain stream since cratestack#1559 (it was a `misuse` through 0.24.0). `SealRequired` there means the op has
 no `OP_CONTRACTS` entry or `cose` declined it: a subscription is never opened in plain.
 
 **The `AuthProvider` sees CBOR, not the COSE body, and the signer is not the
@@ -917,7 +925,9 @@ Source: `packages/cratestack-cbor/src/sealed.ts`, `packages/cratestack-ts-types/
 | `CoseFailure` `misuse` | Local: an HMAC secret under 32 bytes, a key of the wrong length, an empty audience, a sealed `/rpc/batch` that is not CBOR both ways, a body that is not a string or bytes, or a failing `external` signer (the message never carries the signer's error) |
 | `external` signer: a refusal after the callback ran (the `CoseFailure` code is not verified) | The signature did not verify under `publicKey`, which Rust refuses before anything is sent. Sign the raw to-be-signed bytes, **not a hash of them** (WebCrypto hashes for ECDSA), with the key that matches `publicKey` |
 | A first call after a `415` goes out named | Intended: a `415` to a compact request switches that op back to named for later calls, sealed or not; the refused call is not retried |
-| Streaming (`stream()`) call is unsigned | `stream()` is never sealed; there is no TypeScript chain verifier (cratestack#1009; only the Rust client verifies) |
+| Streaming (`stream()`) call is unsigned | A plain `stream()` is not sealed: add `streamLinks: [createSealedStreamLink({ cose, contracts: OP_CONTRACTS })]` *(unreleased on main, after 0.24.0, cratestack#1559, refs #1010)* with a Sign1 client (Mac0 is `misuse`) |
+| `CoseFailure` `rejected` ending a signed `stream()` body, or `createSealedFetch` on a `cbor-seq` `POST` *(cratestack#1559)* | The chain did not verify (a tampered, dropped, reordered, injected or spliced item, a checkpoint of another response, data after the terminal checkpoint, an unsigned `Tag(48900)`), the body was cut before its terminal checkpoint, more than 16 MiB came without a checkpoint, or an `ok` answer was not the signed stream (a proxy stripped the signing). Items since the last checkpoint were never delivered. Look for a hop that rewrites the body |
+| `pinnedServerKeys` throws `CoseFailure` `misuse` *(cratestack#1559)* | A malformed key set or pin, or none of the published keys is pinned (the wrong set, or a rotation the device never pinned). It does not fetch; check what you passed |
 | Rust signed stream ends `EnvelopeError::StreamIncomplete` (`envelope_stream_incomplete`) *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)* | The body ended without its terminal checkpoint or inside an item: cut short by a proxy or a failed signing. Never a short success; with `Optimistic`, undo the items since the last checkpoint. Retry the call |
 | Rust signed stream ends `EnvelopeError::Unverified` | A tampered, dropped, reordered or injected item, a checkpoint of another response or key, or bytes after the terminal checkpoint. Not retryable as is: look for a hop that rewrites the body |
 
