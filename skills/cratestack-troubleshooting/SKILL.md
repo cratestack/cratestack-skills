@@ -234,6 +234,7 @@ later (at `migrate` apply time, or by doing nothing). Message fragments from
 | ``cratestack's default function is spelled exactly `uuid()` `` / ``takes no argument and must be the whole default expression`` / ``generates a single … value`` | 0.17.0 | `UUID()`, `uuid(4)`, `now() + 1`, `uuid()` on an `Int` | the exact builtin, on a field it fits |
 | ``write `@default(now())`. Without the parentheses it is a literal`` | 0.17.0 | `@default(now)` | add `()` |
 | ``a `String` default is a quoted string: write `@default("draft")` `` (and other ``uses `@default(…)`, but …`` literal refusals) | 0.17.0 | an unquoted word, `CURRENT_TIMESTAMP`, `null`, a literal on `Json` / `Bytes` / a list | quote strings; `now()` for timestamps; drop the rest |
+| ``field `Model.col`: `@identity` cannot be combined with `@default` `` (or `@computed`, `@relation`, `@version`; `@generated` also `@id`) / ``cannot both fill one column`` / ``goes on a required `Int` or `BigInt` `` / ``is not `@generated("<sql expression>")` `` / ``does not go on a list column`` / ``goes on a stored scalar column, not a relation`` | unreleased on main, cratestack#1538 | a database-filled column also given a second source for its value, `@identity` on an optional or non-integer column, a malformed `@identity(..)` / `@generated(..)` argument | keep one source: `@identity` or `@generated("<expr>")` alone, on the right column shape; see `cratestack-schema` |
 | `` `auth()` is not a database function `` | 0.17.0 | `lower(auth().email)` | exactly `@default(auth().field)` |
 | ``numbers some variants but not`` / ``must be an integer from 0 to 32767`` / ``is used by both`` / ``which `@@reserved` `` | 0.17.0 | a partly numbered ordinal enum, an ordinal out of range, a duplicate, a retired number reused | number every variant uniquely, never reuse a `@@reserved` number |
 | ``auth field `x` has the ordinal enum type`` | 0.17.0 | an `auth` field typed as an ordinal enum | a string enum or `String` there |
@@ -332,6 +333,30 @@ The locked read ran with `.run(ctx)` on the pool, where the lock would end with 
 row lock") means `.nowait()` / `.skip_locked()` without `.lock(..)`. SQLSTATE `55P03` is `.nowait()` finding the row held: retry
 or use `.skip_locked()`. A `claim()` that fails mentioning `limit` has no `.limit(n)` with `n >= 1`; an empty `claim()` result is
 normal when other workers hold the rows. See `cratestack-data-integrity`.
+
+**A transaction, bulk-write or read-shape call is refused with `Validation`, `BadRequest` or `Internal` before it runs** *(unreleased on main, cratestack#1532, #1533, #1534, #1535, #1537; Postgres)*.
+All are server-side Rust refusals, not database errors; match on the variant and the fragment, and fix the call:
+
+| Error text contains | Variant | Cause | Fix |
+| --- | --- | --- | --- |
+| ``a targetless or expression-index conflict target cannot read the existing row back`` | `Validation` | `insert_if_absent` with `ConflictTarget::any()` / `::expression(..)` and no `.without_read_back()` | add `.without_read_back()` (a conflict is `Existing(None)`) |
+| ``targetless and expression-index conflict targets are supported by insert_if_absent only`` | `Validation` | `.upsert(..)` / `.do_nothing()` given `any()` or `expression(..)` | use `insert_if_absent`; an expression-index upsert does not exist |
+| ``ConflictTarget::any() names no index`` / ``needs at least one expression`` | `Validation` | `any().where_index(..)`, or `expression(&[])` | drop the predicate; name at least one expression |
+| ``run_without_returning does not support models with @@emit(created) or @@audit`` / ``create_without_returning does not support ..`` | `Validation` | the no-`RETURNING` forms on a model that records the inserted row | use `.run(..)` / `.create(..)`, which needs the SELECT privilege |
+| `permission denied for table ..` on `insert_if_absent(..).run(..)` or `.create(..)` as an INSERT-only role | `Database` | `RETURNING` is checked as SELECT, even with `.without_read_back()`; an expression target also reads its columns | `.run_without_returning(..)` / `create_without_returning(..)`; for `expression(..)`, `GRANT SELECT (cols)` on the named columns |
+| ``invalid setting name`` | `BadRequest` | `tx.set_local(name, ..)` with a name that is not `ident` or dot-separated `prefix.ident` (ASCII, no leading digit, at most 128 chars), including quoted or non-ASCII names | fix the name; it is never escaped |
+| ``TxOptions sets isolation .. but expects ..`` / ``exceeds 2147483647 milliseconds`` | `Validation` | `.isolation(a)` with `.expect_isolation(b)`; a timeout over `i32::MAX` ms | make them agree; use a smaller timeout or `Duration::ZERO` for none |
+| ``transaction runs at .. but .. was expected`` | `Internal` (500) | `.expect_isolation(..)` / `tx.assert_isolation(..)` found another level (a server `default_transaction_isolation`, or a procedure's transaction) | set `.isolation(..)` here, or fix the procedure's `@isolation` |
+| ``inside an @isolation procedure cannot change the isolation level`` / ``cannot retry inside an @isolation procedure`` | `Internal` | `transaction_with` with anything but `.expect_isolation(..)`, or `transaction_with_retry` with more than 1 attempt, inside an `@isolation` procedure | drop the options; the procedure has its own retry |
+| SQLSTATE `25006` / `55P03` / `57014` / `25P02` | `DatabaseTyped` | a write in a `.read_only()` transaction / a `lock_timeout` wait / a `statement_timeout` / `tx.savepoint(..)` whose body swallowed a failed statement and returned `Ok` | do not write there / retry or raise the timeout / handle the error in the body or return it |
+| ``requires .limit(n)`` / ``requires n >= 1`` / ``more than once`` | `Validation` | `update_many` / `delete_many` with `.order_by(..)` and no `.limit(n)`, `n < 1`, or the same column in two `.set_expr(..)` / `.set(..)` | add a limit of at least 1; set each column once |
+| ``a tuple keyset cannot hold a NULL value`` / ``needs one value per column`` | `Validation` | `.after_tuple(..)` with a NULL cursor value or mismatched counts | page on non-null columns; one value per column |
+| ``filters the rows `distinct_on` / `latest_per` picked`` | `Validation` | `.where_latest(..)` with no `latest_per` / `distinct_on` | call one first |
+| ``row locks (`.lock(..)`) are not supported on`` |  `BadRequest` | `.for_update()` / `.lock(..)` before `latest_per` / `distinct_on` / `after_tuple` | drop the lock; the shaped reads do not lock |
+
+A retried `transaction_with_retry` body that uploaded or sent something runs that effect once per attempt: move it before
+the call or after `Ok`. A `NULL` that `field.eq(..)` never matches is what `is_not_distinct_from(..)` is for. See
+`cratestack-data-integrity`.
 
 **A database error's `Display` leaks a value, or you cannot tell a CHECK from a partition miss without matching text** *(since 0.21.0, unreleased on main, a24-context#745)*.
 On releases through 0.23.1, `Display` of a `DatabaseTyped` error prints the server message, which can quote row values *(unreleased on main, cratestack#1515: `Display` / `Debug` no longer print it, only `db_message()` / `detail()` do; a test or alert matching the old text must read `db_message()`)*. Log

@@ -182,6 +182,16 @@ database accepts. Declare the column `@default(dbgenerated())` (it must be the w
 default) and create the sequence or `GENERATED … AS IDENTITY` in hand-written migration
 SQL. An older snapshot holding `autoincrement()` is read back as `dbgenerated()`.
 
+*(unreleased on main, cratestack#1538, refs #1448)* `@identity` / `@identity(by_default)` and `@generated("<expr>")` change
+the first sentence: `migrate diff` now writes `GENERATED ALWAYS | BY DEFAULT AS IDENTITY` and
+`GENERATED ALWAYS AS (<expr>) STORED` (Postgres `CREATE TABLE` and `ADD COLUMN`; SQLite stored columns only, with a comment
+for `@identity` and for `ADD COLUMN` of a stored column). A column gaining an identity is `DROP DEFAULT` then
+`ADD GENERATED .. AS IDENTITY`; `SET GENERATED ALWAYS | BY DEFAULT` flips it; losing it is `DROP IDENTITY IF EXISTS`; a
+stored column losing `@generated` is `DROP EXPRESSION IF EXISTS`, and a changed expression is `SET EXPRESSION AS (..)`
+(PostgreSQL 17 or later). A plain column turned generated has no in-place form: the migration writes a comment and no
+statement. `migrate introspect` reads `attidentity` / `attgenerated`. Sequences are still yours to create. See
+`cratestack-schema` (`references/attributes.md`).
+
 **Framework tables are not in the snapshot.** `cratestack_migrations`,
 `cratestack_event_outbox` and the other bookkeeping tables the runtime creates for itself are
 not projected from the schema, so `migrate diff` never alters them. *(Since 0.18.0)* the outbox
