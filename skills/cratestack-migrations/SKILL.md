@@ -182,7 +182,7 @@ database accepts. Declare the column `@default(dbgenerated())` (it must be the w
 default) and create the sequence or `GENERATED … AS IDENTITY` in hand-written migration
 SQL. An older snapshot holding `autoincrement()` is read back as `dbgenerated()`.
 
-*(unreleased, cratestack#1538, open when written)* `@identity` / `@identity(by_default)` and `@generated("<expr>")` change
+*(unreleased on main, cratestack#1538, refs #1448)* `@identity` / `@identity(by_default)` and `@generated("<expr>")` change
 the first sentence: `migrate diff` now writes `GENERATED ALWAYS | BY DEFAULT AS IDENTITY` and
 `GENERATED ALWAYS AS (<expr>) STORED` (Postgres `CREATE TABLE` and `ADD COLUMN`; SQLite stored columns only, with a comment
 for `@identity` and for `ADD COLUMN` of a stored column). A column gaining an identity is `DROP DEFAULT` then

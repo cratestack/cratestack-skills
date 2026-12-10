@@ -215,8 +215,7 @@ release is cut, move each item under its release heading.
   *(unreleased on main, Postgres only)*. **Additive.** Policy and soft delete apply before the pick; `.run_in_tx(&mut tx)`.
   Not done: the parent-joined `latest_child` form, `COLLATE "C"`, REST / RPC / clients, SQLite. Owner:
   `cratestack-data-integrity`.
-- **`@identity` and `@generated("<expr>")` columns** (cratestack#1448 first slice, PR #1538) *(on an open PR when written,
-  in no release)*. **Additive.** `GENERATED ALWAYS | BY DEFAULT AS IDENTITY` and `GENERATED ALWAYS AS (<expr>) STORED`;
+- **`@identity` and `@generated("<expr>")` columns** (cratestack#1448 first slice, PR #1538) *(unreleased on main)*. **Additive.** `GENERATED ALWAYS | BY DEFAULT AS IDENTITY` and `GENERATED ALWAYS AS (<expr>) STORED`;
   migrations (Postgres alters in place, `SET EXPRESSION` needs PG 17; SQLite stored columns only), introspection, inputs
   and every generated client leave the column out. `@identity` was an unknown attribute before. Not done: 16/32-bit
   integers, array columns, `Json` / `Bytes` checks, the embedded table builder. Owner: `cratestack-schema`, with
