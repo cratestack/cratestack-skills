@@ -389,7 +389,7 @@ the incremental guarantee is scoped to `application/cbor-seq`.
 producer promises it can restart from a cursor, so a **signed** chain-mode stream may be resumed with the
 `Cratestack-Resume` header. It changes nothing for an unsigned stream. *(Unreleased on main, after 0.24.0, cratestack#1563, refs #1019.)* The generated
 `ProcedureRegistry` method takes `resume: Option<ResumeFrom>` (after `args`) and the trait requires a `<name>_cursor(&Item)`; the
-Rust client resumes with `ResumeTracker` / `resuming(token)`; TypeScript and Dart do not send the header yet. The rules, refusals
+Rust client resumes with `ResumeTracker` / `resuming(token)`; TypeScript resumes too (`resume` on `createSealedStreamLink`, *unreleased on main, after 0.24.0, cratestack#1567*); Dart does not send the header yet. The rules, refusals
 and risks are in `cratestack-server`, "Resuming a signed stream"; the client in `cratestack-clients`. `@stream(checkpoint: ..)` is refused.
 
 REST serves the same `application/cbor-seq` for a list-returning procedure, and the generated REST clients read it

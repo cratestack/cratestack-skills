@@ -419,11 +419,36 @@ let again = CratestackClient::cbor(config).with_envelope(envelope)?.resuming(tok
   call (operation, arguments, identity).
 - **Refused by the server with a `400`, no item yielded:** a forged checkpoint, a checkpoint of another operation (or principal),
   and the header on a procedure that is not `@stream(resumable)` ("cannot be resumed"). See `cratestack-troubleshooting`.
-- **TypeScript and Dart do not send `Cratestack-Resume`** (cratestack#1563 says so): no resume call surface there. A TypeScript chain
-  already verifies a checkpoint with a `resume` bstr, since the verifier is the shared Rust one (test
-  `crates/cratestack-cose/tests/chain_resume_verify.rs`); Dart verifies no chain. The server must have the generated producer
-  plumbing (`cratestack-server`, "Resuming a signed stream").
+- **TypeScript resumes too** (see "Resuming a signed stream (TypeScript)", cratestack#1567); **Dart does not send `Cratestack-Resume`**
+  and verifies no chain. The server must have the generated producer plumbing (`cratestack-server`, "Resuming a signed stream").
 Source: `crates/cratestack-client-rust/src/streaming_chain_resume.rs`; tests `crates/cratestack-api/tests/cose_client_resume_{rest,rpc}.rs`.
+
+**Resuming a signed stream (TypeScript)** *(unreleased on main, after 0.24.0, cratestack#1567, refs #1019)*. `@cratestack/cbor/cose`
+(Node and browser), Sign1 and a `@stream(resumable)` procedure. The hash and count are the shared Rust verifier's; TypeScript only
+base64url-encodes the checkpoint. A property of the **link**, not of a generated method: no generated signature changes.
+```ts
+import { createSealedStreamLink, ResumeToken, ResumeTracker } from "@cratestack/cbor/cose";
+
+const tracker = new ResumeTracker();
+const link = createSealedStreamLink({ cose, contracts: OP_CONTRACTS, resume: { tracker } });
+// ... read runtime.stream("procedure.ticks", args); the connection drops ...
+const token: ResumeToken | undefined = tracker.latest(); // after the stream failed or ended
+// The repeated call (same operation, arguments, identity) on a link built with `from`:
+const again = createSealedStreamLink({ cose, contracts: OP_CONTRACTS, resume: { tracker, from: token } });
+```
+- **`ResumeTracker.latest()`** is the latest resumable checkpoint that verified. It is recorded after the items it covers were handed
+  to the reader, so read it once the stream failed or ended; a caller that stops early compares `token.seq` with the items it consumed.
+- **`ResumeToken`**: `seq`, `headerValue()` (base64url, no padding), `checkpoint` (`CoseResumeCheckpoint`: `{ frame, seq, hash }`) and
+  `ResumeToken.fromCheckpoint(..)` to keep one across a restart (nothing is checked locally). `RESUME_HEADER` is `cratestack-resume`.
+- **`resume.from`** sends `Cratestack-Resume` and seeds the verifier from the token's count and hash; the stream yields only the items
+  after `seq`. A continuation that is not the one asked for ends the stream with `CoseFailure` `rejected`; `from` on a call that asks for
+  no signed stream is `misuse`. The server's `400`s are as for Rust (`cratestack-troubleshooting`).
+- **Same options on `createSealedFetch` (REST) and `sealedFetch`** (a `POST` asking for `application/cbor-seq`).
+- **Lower level:** `CoseStreamOpener.resumeCheckpoint` (`{ frame, seq, hash }` or `undefined`, only a verified checkpoint) and the optional
+  last argument of `client.openStream(.., resume)` (`@cratestack/cbor-node`, `@cratestack/cbor-web`; a malformed object is `misuse`).
+- **Not wired: `createSealedSubscriptions`** takes no `resume`, so a subscription read as a chain does not resume. **Dart does not resume.**
+Source: `packages/cratestack-cbor/src/sealed-resume.ts`, `sealed-chain.ts`, `sealed.ts`; the `resume` section of
+`crates/cratestack-cose/tests/vectors/chain.json`.
 
 **Fetching and pinning the server's keys (Rust)** *(unreleased on main, after 0.24.0, cratestack#1557, refs #1012)*. Feature
 `cose` of `cratestack-client-rust`. `fetch_pinned_server_keys(&transport, &base_url, &pins).await` GETs
@@ -436,9 +461,30 @@ no redirect followed; any other status, media type or size is `ClientError::Inva
 is `ClientError::BadInput`; a malformed pin (refused before any network use), a key set that does not decode, or one with
 no pinned key is `ClientError::Codec`. At least one pin must match a published key, not all. **Nothing calls them for you:**
 the Rust client has no enrolment flow (the caller passes the pins), and generated TypeScript and Dart clients do not fetch
-or store pins (#1012 stays open). TypeScript has the narrowing step, `pinnedServerKeys` (see "Signed streams (TypeScript)"). The shared kid vectors (`crates/cratestack-cose/tests/vectors/keys.json`) are asserted in
+or store pins (#1012 stays open). TypeScript has `fetchPinnedServerKeys` (see "Fetching and pinning the server's keys (TypeScript)"); Dart has no fetch-and-pin. The shared kid vectors (`crates/cratestack-cose/tests/vectors/keys.json`) are asserted in
 Rust, TypeScript and Dart. Source: `crates/cratestack-client-rust/src/server_keys.rs`; tests
 `crates/cratestack-client-rust/tests/cose_server_keys.rs`.
+
+**Fetching and pinning the server's keys (TypeScript)** *(unreleased on main, after 0.24.0, cratestack#1568, refs #1012)*.
+`fetchPinnedServerKeys(baseUrl, pins, { fetch?, init? })` and `pinServerKeys(keyset, pins)` from `@cratestack/cbor/cose` (Node and
+browser) are the twins of the Rust helpers, with the same rules. `pins` is the enrolment response's `serverKeys`; the result is
+`createCoseClient`'s `serverKeys`.
+```ts
+import { createCoseClient, fetchPinnedServerKeys, ServerKeysError } from "@cratestack/cbor/cose";
+
+const serverKeys = await fetchPinnedServerKeys(origin, enrolment.serverKeys); // throws ServerKeysError
+const cose = await createCoseClient({ signer, serverKeys, audience: "payments" });
+```
+- A plain `GET` of `/.well-known/cratestack/cose-keys` under `baseUrl` (a mount prefix is kept) asking for `application/cose-key-set`;
+  `redirect: "manual"`, so no redirect is followed. `init` adds a `signal` or dispatcher; `method`, `headers`, `redirect` and `body` are not overridable.
+- **`ServerKeysError.code`:** `invalid-response` for a non-2xx, any other `Content-Type` (parameters ignored) or a body over
+  `MAX_KEY_SET_BYTES` (16 KiB, enforced while reading), with nothing pinned; `bad-input` for no pins; `codec` for a malformed pin
+  (not 43 chars of canonical unpadded base64url), a tampered or malformed key set, or a set with none of the pinned keys. Bad pins are
+  refused before any request. Only pinned keys come back: a published but unpinned key is not trusted.
+- Also exported: `COSE_KEYS_WELL_KNOWN_PATH`, `COSE_KEY_SET_MEDIA_TYPE`, `MAX_KEY_SET_BYTES`. `pinServerKeys` is `pinnedServerKeys` plus
+  the pin checks, throwing `ServerKeysError` `codec` (not `CoseFailure`) for a bad set.
+- **Not done:** Dart has no fetch-and-pin (no COSE key set decoder yet); nothing stores the pins (#1012 stays open).
+Source: `packages/cratestack-cbor/src/server-keys.ts`, `cose-node.ts`, `cose-web.ts`; tests `packages/cratestack-cbor/tests/server-keys.test.ts`.
 
 **Signed subscriptions (Rust)** *(since 0.20.4)*. `subscribe()` / the generated
 `procedures().<name>(&args)` on a client with an envelope seals the open (`POST` of the input's CBOR on
@@ -790,7 +836,9 @@ new CratestackRuntime(origin, { fetch: createSealedFetch({ cose, contracts: OP_C
   - **`pinnedServerKeys(keyset, pins)`** (async, `@cratestack/cbor/cose`): narrows a COSE_KeySet you fetched from
     `/.well-known/cratestack/cose-keys` to the keys whose RFC 9679 thumbprint is in `pins` (unpadded base64url), as
     `createCoseClient`'s `serverKeys`. An unpinned key is not trusted; a malformed set or pin, or none pinned, is `CoseFailure`
-    `misuse`. It does **not** fetch (do not follow redirects, keep the body small) and nothing stores the pins (#1012).
+    `misuse`. It does **not** fetch (use `fetchPinnedServerKeys`, below) and nothing stores the pins (#1012).
+  - **`resume: { tracker?, from? }`** on `createSealedStreamLink`, `createSealedFetch` and `sealedFetch` resumes a dropped
+    `@stream(resumable)` (cratestack#1567): see "Resuming a signed stream (TypeScript)".
   - Source: `packages/cratestack-cbor/src/sealed.ts`, `sealed-chain.ts`, `packages/cratestack-ts-types/src/cose-stream.ts`,
     tests `packages/cratestack-cbor/tests/sealed-chain.test.ts`, vectors `crates/cratestack-cose/tests/vectors/chain.json`.
 - **Signed subscriptions as a chain (TypeScript)** *(unreleased on main, after 0.24.0, cratestack#1562, refs #1020; RPC only)*. The sealer from
@@ -1046,7 +1094,7 @@ files *(since 0.19.0)* has the same digest as its single-file equivalent.
 | `@cratestack/validator-zod` / `-yup` | an `RpcLink` validating input against per-op schemas |
 | `@cratestack/link-batch` | automatic batch scheduling as an `RpcLink` |
 | `@cratestack/link-logger` | reference logging link; never touches `response.body` |
-| `@cratestack/cbor` | umbrella codec; conditional exports pick node or web. `./cose` *(since 0.19.4)*: `createCoseClient`, `createSealedLink`, `createSealedFetch`, `CoseFailure`; *(unreleased on main, after 0.24.0)* `createSealedStreamLink`, `pinnedServerKeys`, `CoseChunkFeeder` |
+| `@cratestack/cbor` | umbrella codec; conditional exports pick node or web. `./cose` *(since 0.19.4)*: `createCoseClient`, `createSealedLink`, `createSealedFetch`, `CoseFailure`; *(unreleased on main, after 0.24.0)* `createSealedStreamLink`, `pinnedServerKeys`, `CoseChunkFeeder`, `fetchPinnedServerKeys`, `pinServerKeys`, `ServerKeysError`, `ResumeTracker`, `ResumeToken` |
 | `@cratestack/cbor-node` | N-API codec wrapping the framework's own Rust CBOR crate; `./cose` backend *(since 0.19.4)* |
 | `@cratestack/cbor-web` | wasm-bindgen codec for browsers; `./cose` backend in a second WASM module *(since 0.19.4)* |
 
