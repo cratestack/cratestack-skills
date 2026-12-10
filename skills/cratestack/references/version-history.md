@@ -106,6 +106,17 @@ each step's breaking changes assume the one before:
 When something lands on `main` and not in a release, mark it *(unreleased on main)* and list it here; when the
 release is cut, move each item under its release heading.
 
+- **`@@open` enums** (cratestack#1416, PR #1573) *(unreleased on main, after 0.24.0, cratestack#1573, refs #1416)*
+  **Additive.** `@@open` in an ordinal enum gives the generated Rust client (`include_client_schema!`) an
+  `Unrecognized(i64)` variant: unknown ordinals decode to it on JSON and CBOR, encoding it is an error, `ordinal()` is
+  `Option<i16>` and `unrecognized()` the raw value. A string enum with `@@open` is refused. Server and embedded stay
+  closed; digests change only for a schema that uses it; the client contract ignores it. TypeScript and Dart accept the
+  attribute and still refuse unknown values (follow-up). Owner: `cratestack-schema` + `cratestack-clients`.
+- **`postgres_min_version` and `@default(uuidv7())`** (cratestack#1452 item 1, PR #1575) *(unreleased on main, after 0.24.0, cratestack#1575, refs #1452)*
+  **Additive.** `datasource db { postgres_min_version = 18 }` (unset = today's SQL; refused below 16, non-integer, on
+  SQLite). `@default(uuidv7())` needs it at 18+, writes `DEFAULT uuidv7()`, is read back by introspection, is
+  database-filled (create inputs omit it), and is refused on SQLite. Tests use `CRATESTACK_TEST_DATABASE_URL_PG18`.
+  Items 2 to 5 of #1452 are still open. Owner: `cratestack-schema` + `cratestack-migrations`.
 - **Policy string literals: ambiguous spellings no longer compile** (cratestack#1392, PR #1572) *(unreleased on main, after 0.24.0, cratestack#1572, refs #1392; breaking)*
   **Breaking, fail-closed.** An `@allow` / `@deny` literal holding `&&`, `||`, `==`, `!=`, `(`, `)`, a backslash or a
   quote of the other kind, or never closed, is a compile error naming the term. One literal reader in

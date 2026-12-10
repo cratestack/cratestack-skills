@@ -1032,6 +1032,20 @@ strings and filters still use names.
 | TypeScript | unchanged: `'Pending' \| 'Approved'` | responses are revived from numbers to names (`ordinalEnumNames`/`ordinalEnumFields` in `models.ts`); an unknown number throws `TypeError` naming the field. Requests still send names |
 | Dart | the same constants, plus `int wireValue` beside `wireName` | `toWire()` returns the number; `fromWire` takes the number or the name, else `ArgumentError` |
 
+**Open enums** *(unreleased on main, after 0.24.0, cratestack#1573, refs #1416)*. An ordinal enum marked `@@open` in the schema gets, in the **Rust** client
+(`include_client_schema!`) only, an extra `Unrecognized(i64)` variant:
+
+- Decoding any ordinal the client was not generated with (unknown, reserved, out of range) yields `Unrecognized(n)`
+  on JSON **and** CBOR, so one new server value no longer fails a reply or a whole page. An unknown variant *name*
+  and an integer above `i64::MAX` are still refused.
+- Encoding `Unrecognized` is a serialize error, so it is never sent back. A `<Model>Where` filter built from it sends
+  the name `Unrecognized`, which the server rejects.
+- On an open enum `ordinal()` returns `Option<i16>` (`None` for `Unrecognized`) and `unrecognized()` returns the raw
+  value; on a closed enum `ordinal()` is unchanged. A `match` on an open enum needs an arm for `Unrecognized`.
+- The TypeScript and Dart generators accept `@@open` but ignore it: an unknown number still throws `TypeError` /
+  `ArgumentError`. Teaching them is a follow-up, not shipped.
+- Server and embedded types stay closed. Test: `crates/cratestack-client/tests/open_enums.rs`.
+
 A client generated before the enum was numbered cannot read the numbers: regenerate and ship
 clients with the server.
 

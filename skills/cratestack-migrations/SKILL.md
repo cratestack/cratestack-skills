@@ -164,6 +164,10 @@ normalised: a stored `now()` / `uuid()` / `cuid()` default as cratestack's own, 
 no default. `migrate baseline` reads Postgres's `now()` and `gen_random_uuid()` as `now()` and
 `uuid()`.
 
+`@default(uuidv7())` *(unreleased on main, after 0.24.0, cratestack#1575, refs #1452)*: the migration writes `DEFAULT uuidv7()` (PostgreSQL 18, so the schema must set
+`datasource db { postgres_min_version = 18 }`); `migrate baseline` reads `uuidv7()` back as the builtin. Unset
+`postgres_min_version` keeps the SQL unchanged.
+
 *(since 0.17.0, cratestack#1234)* a literal default is written as the SQL literal it stands for:
 strings single-quoted (`@default("draft")` → `DEFAULT 'draft'`, inner quotes doubled), on both
 trees. Through 0.16.0 a double-quoted string was written verbatim as `DEFAULT "draft"`, which
