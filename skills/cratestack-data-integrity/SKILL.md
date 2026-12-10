@@ -506,6 +506,29 @@ create-policy lookups and `@@audit` writes now fail with `DatabaseTyped` rather
 than `Database` (same `DATABASE_ERROR`, 500) — a `match` on `Database(_)` must
 also match `DatabaseTyped(_)`, or use `code()` / `db_sqlstate()`.
 
+### Advisory locks in a transaction *(unreleased on main, cratestack#1516, Postgres only)*
+
+The `tx` of `db.transaction(async |tx| ..)` can take a Postgres advisory lock on **the transaction's own
+connection** (source: `crates/cratestack-sqlx/src/advisory.rs`; test `crates/cratestack-pg/tests/advisory_xact_lock.rs`):
+
+```rust
+let key = tx.advisory_key(&format!("transfer:{account_id}"), 0).await?; // hashtextextended(text, seed), run by the database
+tx.advisory_xact_lock(key).await?;                // waits, no timeout of its own
+let got: bool = tx.try_advisory_xact_lock(key).await?; // never waits; true if held (also when already held)
+```
+
+`key` is `impl Into<AdvisoryKey>`: an `i64` or an `(i32, i32)`; the two forms are different key spaces. Never take an
+advisory lock with raw SQL on `db.pool()`: that runs on another connection and is released at once. Only
+transaction-level locks exist (no unlock, no session-level lock). Rules to apply when generating code:
+take every lock **before the first write** and in one global order (sort keys); advisory locks are not ordered against
+row locks, so pick one order (advisory first) and keep to it, triggers included; prefer `try_advisory_xact_lock`
+where "someone else is doing it" is an acceptable answer (it cannot deadlock), or bound the wait with
+`SET LOCAL lock_timeout`; derive keys with `advisory_key` from a namespaced string, because the key space is flat
+and database-wide; inside an `@isolation` procedure `db.transaction` is a savepoint, so the lock lives until the
+outer transaction ends. An `Err` (a `40P01` deadlock victim included) aborts the transaction: return it. On
+SQLite, and on every release before this lands, the methods do not exist; there is no schema, REST, RPC or client
+surface.
+
 ## Trusted proxy and client IP
 
 ```rust

@@ -232,14 +232,31 @@ applying anything**, then applies each pending migration in its own transaction
 — `up_pre` then `up`, via `raw_sql` (the simple-query protocol, so dollar-quoted
 PL/pgSQL survives) — inserts the history row, and commits.
 
+*(unreleased on main, cratestack#1519)* **`apply_pending()` holds a Postgres session advisory lock for the whole
+apply** (`MIGRATION_LOCK_KEY`, `pg_advisory_lock`; `crates/cratestack-sqlx/src/migrations/apply.rs`). A concurrent runner
+**waits** (no timeout), then finds the first runner's work `Applied`; the lock is on a connection that is closed at the end,
+so every exit path releases it, and it costs one extra pool connection. Per-migration transactions and the checksum guard
+are unchanged. **A database ahead of the binary is refused**: an id in `cratestack_migrations` that the slice does not contain
+makes `apply_pending` apply nothing and return `PreconditionFailed` with `details.code` `migration_database_ahead`
+(`DATABASE_AHEAD_CODE`) and `details.unknown_ids`; `status()` reports it as the new `MigrationStatus::Ahead` after the local
+entries (an exhaustive `match` needs an arm). A database whose applied migration file was deleted is refused too.
+**The baseline row is exempt** (`crates/cratestack-sqlx/src/migrations.rs`): `migrate baseline` records
+`<timestamp>_baseline` with a description starting `baseline:` and ships no file; `is_baseline_row(id, description)` is true only when
+**both** match (`BASELINE_ID_SUFFIX`, `BASELINE_DESCRIPTION_PREFIX`; the CLI builds the id with `baseline_migration_id`), `status()` omits
+it and it is never `Ahead`, so baseline then `apply_pending` with post-baseline migrations works. A `_baseline` id with another
+description is still refused.
+
 `Migration.down` is recorded and **never executed**. There is no rollback
 function anywhere: irreversible-by-default is the deliberate banking posture.
 
 `cratestack-sqlx` does not read a migrations directory, and the CLI does not
 apply. The glue is in `cratestack-service`, under its default-on `postgres`
-feature: `migrations_from_dir(&include_dir!(…))` loads an embedded
+feature, in the `cratestack_service::migrations` module (not the crate root):
+`migrations::migrations_from_dir(&include_dir!(…))` loads an embedded
 `migrations/postgres` tree (an `up.pre.sql` that is only comments counts as
-absent), and `run_migrations(database_url, &migrations)` calls `apply_pending`.
+absent), and `migrations::run_migrations(database_url, &migrations)` calls `apply_pending`.
+Import both with `use cratestack_service::migrations::{migrations_from_dir, run_migrations};`
+(`use cratestack_service::migrations_from_dir` does not compile).
 Without that crate, the glue is yours.
 
 ## SQLite
@@ -262,7 +279,9 @@ fields as `String` (an ordinal enum's *(since 0.17.0)* as an integer).
 
 On device, the usual pattern is not migrations at all: call
 `create_table_sql(&DESCRIPTOR)` (a `CREATE TABLE IF NOT EXISTS`) at app start.
-See `cratestack-embedded`.
+*(Unreleased on main, cratestack#1526)* The generated `store::open(path)` / `store::bootstrap(&mut conn)` do that
+plus the schema's indexes and refuse, or with `_or_reset` wipe, a store built from a different schema; they still
+run no `ALTER`. See `cratestack-embedded`.
 
 ## Schema-diff as a companion gate
 

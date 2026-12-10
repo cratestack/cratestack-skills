@@ -106,6 +106,29 @@ each step's breaking changes assume the one before:
 When something lands on `main` and not in a release, mark it *(unreleased on main)* and list it here; when the
 release is cut, move each item under its release heading.
 
+- **Embedded stores bootstrap and delete themselves** (cratestack#1526, refs #1382) *(unreleased on main)*.
+  **Additive.** `include_embedded_schema!` emits `cratestack_schema::store`: `plan()`, `bootstrap(&mut conn)`,
+  `bootstrap_or_reset`, `open(path)`, `open_or_reset(path)`. One transaction creates the tables and the schema's
+  `@unique` / `@@unique` / `@@index` indexes and records `SCHEMA_SHA256` and the version in `_cratestack_store`;
+  a different digest is `BootstrapError::SchemaMismatch` and changes nothing, the `_or_reset` forms drop every
+  table and view in the database and re-create (`BootstrapOutcome::Reset`); a store with no recorded digest is
+  adopted. The digest is the whole schema's, so a policy-only edit also counts as a mismatch. New
+  `cratestack_rusqlite::delete_store(path)` (native; removes `-wal`, `-shm`, `-journal`; re-exported by
+  `cratestack-sqlite`) and `opfs::delete_store(name, &OpfsOptions)` with `OpfsDeleteError::{InUse, Install, Vfs}`
+  (wasm; **compile-checked only, not run in a browser**). `examples/tauri-native` and `examples/tauri-web` were not
+  switched. Owner: `cratestack-embedded` ("Bootstrapping the store without SQL"), with `cratestack-migrations`.
+- **Zero-copy response sealing in the envelope layer** (cratestack#1527, closes #1076) *(unreleased on main)*.
+  **Additive; the wire bytes are unchanged.** `ServerEnvelope::seal_response_shared(Bytes, ..)` returns
+  `SealedChunks` (`head ‖ payload ‖ tail`); the default calls `seal_response` and returns one chunk, so existing
+  envelopes are unaffected, and `CoseEnvelope` overrides it over the new `CoseEnvelope::seal_response_parts` /
+  `SealedParts`. The layer sets `Content-Length` itself. A custom wrapper that does not forward
+  `seal_response_shared` keeps one payload copy; one that does forward it is no longer reached through its own
+  `seal_response`. Owner: `cratestack-server` ("Sealing without copying").
+- **cbor-seq framers: shared vectors and two Rust fixes** (cratestack#1524, refs #1002) *(unreleased on main)*.
+  **Behaviour change for malformed input only.** Rust `CborSeqChunkDecoder` refuses an item nested deeper than
+  256 and a stray break (`a1ff00`), as TypeScript did; `check_depth` refuses a stray break. Vectors in
+  `conformance/cbor-seq/` (26) run on the Rust and TypeScript sides; no Dart runner yet; a `cargo fuzz` target
+  was added, not run. Owner: `cratestack-server` (nesting limit), with `cratestack-troubleshooting`.
 - **sqlx's TLS backend is a choice: `tls-ring` or `tls-aws-lc-rs`** (cratestack#334, second step)
   *(unreleased on main)*. New features on `cratestack-sqlx`, forwarded by `cratestack-pg`, `cratestack-service`
   and `cratestack-outbox`, `tls-ring` on by default (no change with default features). **Breaking for
@@ -137,6 +160,15 @@ release is cut, move each item under its release heading.
   subscription refused at open gets the member, not the raw REST answer. Owner: `cratestack-server` ("Returning an application's own
   error" and `references/domain-errors.md`), with `cratestack-clients`, `cratestack-rpc`, `cratestack-mcp`
   and `cratestack-troubleshooting`.
+- **`Display` / `Debug` of a database error no longer print the driver message** (cratestack#1445, PR #1515)
+  *(unreleased on main)*. `DatabaseTyped` / `DbErrorInfo` print `database: sqlstate X, constraint Y, table Z`, `Debug` shows
+  `detail` as `<redacted>`; read the message with `db_message()` / `detail()`. Behaviour change to log text only. Owner:
+  `cratestack-server` ("Reading a database error"), with `cratestack-troubleshooting`.
+- **Transaction-scoped advisory locks** (cratestack#1442, PR #1516) *(unreleased on main, Postgres only)*.
+  `tx.advisory_xact_lock`, `tx.try_advisory_xact_lock`, `tx.advisory_key`, `AdvisoryKey`. Owner: `cratestack-data-integrity`.
+- **Migration runner lock and newer-database refusal** (cratestack#1440, PR #1519) *(unreleased on main)*. `apply_pending`
+  holds `MIGRATION_LOCK_KEY`; an unknown applied id is refused (`migration_database_ahead`, `MigrationStatus::Ahead`).
+  Owner: `cratestack-migrations`, with `cratestack-troubleshooting`.
 - **Rust REST client: a streamed call for every list-returning procedure** (cratestack#999, PR #1525)
   *(unreleased on main)*. **Additive.** `ProceduresClient::<procedure>_streamed(args, headers)` beside each
   list-returning procedure's method (`@stream` or plain `T[]`, computed-bearing items included), returning
