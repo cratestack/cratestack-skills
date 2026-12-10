@@ -106,13 +106,28 @@ each step's breaking changes assume the one before:
 When something lands on `main` and not in a release, mark it *(unreleased on main)* and list it here; when the
 release is cut, move each item under its release heading.
 
+- **Policy string literals: ambiguous spellings no longer compile** (cratestack#1392, PR #1572) *(unreleased on main, after 0.24.0, cratestack#1572, refs #1392; breaking)*
+  **Breaking, fail-closed.** An `@allow` / `@deny` literal holding `&&`, `||`, `==`, `!=`, `(`, `)`, a backslash or a
+  quote of the other kind, or never closed, is a compile error naming the term. One literal reader in
+  `cratestack-policy` serves the macros and `cratestack contract ops`. Unescaping (step 2) is still open. Owner:
+  `cratestack-policy-auth` ("String literals are restricted").
+- **Array columns** (cratestack#1448, #1450, PR #1569) *(unreleased on main, after 0.24.0, cratestack#1569, refs #1448, #1450)*
+  **Additive; one behaviour change** (a list field was a schema error). Postgres: `String`, `Cuid`, `Int`, `BigInt`,
+  `Float`, `Boolean`, `Uuid`, `DateTime` lists are `NOT NULL` array columns; `SqlValue::Array`, `FieldRef::any_of`,
+  `FieldRef<M, Vec<T>>::has`, REST/RPC `?<field>__has=`, `ValueExpr::array_cat`; introspection reads them back; clients
+  carry the list but the typed `where` omits it. Enum, `Decimal`, `Bytes`, `Json` arrays and every SQLite list field
+  stay refused. Owner: `cratestack-data-integrity` ("Array columns") + `cratestack-schema`.
+- **Composite primary keys: embedded SQLite** (cratestack#1449, PR #1571) *(unreleased on main, after 0.24.0, cratestack#1571, refs #1449)*
+  **Additive.** `include_embedded_schema!` accepts `@@id([a, b])`: `<Model>Key` implementing `SqliteKey`
+  (`cratestack-rusqlite`), `find_unique`, `update`, `delete`, `upsert`, table-level `PRIMARY KEY (a, b)`. No REST, RPC,
+  client or composite foreign-key surface. Owner: `cratestack-embedded` ("Composite primary keys").
 - **Composite primary keys: typed Postgres builders** (cratestack#1449, PR #1565) *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*
   **Additive.** `@@id([a, b])` compiles under `include_server_schema!(.., db = Postgres)` only: generated
   `models::<Model>Key` (named fields, `new(..)`, `From<tuple>`), `PgKey` trait (`cratestack-sqlx`, re-exported by
   `cratestack-pg`), `find_unique` / `create` / `update` / `delete` / `upsert` / `claim` and the `bind(ctx)` paths;
   `ModelDescriptor::composite_key_columns` / `with_composite_key`, `ReadSource::key_columns()`. No REST routes, RPC ops,
   `OPS` / `ROUTE_TRANSPORTS` entries or client methods for a composite model; batch ops keep the scalar bound;
-  `db = None`, embedded, client macro and CLI generators still refuse `@@id`. Owner: `cratestack-server`
+  `db = None`, embedded (until #1571, above), client macro and CLI generators still refuse `@@id`. Owner: `cratestack-server`
   ("Composite primary keys").
 - **Embedded stores bootstrap and delete themselves** (cratestack#1526, refs #1382) *(unreleased on main)*.
   **Additive.** `include_embedded_schema!` emits `cratestack_schema::store`: `plan()`, `bootstrap(&mut conn)`,
@@ -1685,8 +1700,8 @@ and 0.19.1:
 - `prefer_for` in `studio.toml` — parsed and never consulted.
 - The per-frame `idem` field on `/rpc/batch` — decoded and never read.
 - `@@id([a, b])` — parses and emits correct DDL; through 0.24.0 every entry macro rejected it (issue #136). On main
-  *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)* only `include_server_schema!(.., db = Postgres)` accepts it, with typed builders and no REST/RPC/client surface;
-  every other entry macro and the CLI generators still refuse it (issue #1449).
+  *(unreleased on main, after 0.24.0, cratestack#1565, #1571, refs #1449)* only `include_server_schema!(.., db = Postgres)` and `include_embedded_schema!` accept it, with typed builders and no REST/RPC/client surface;
+  `db = None`, the client macro and the CLI generators still refuse it (issue #1449).
 - The five `batch_*` ORM primitives — complete, and reachable from no generated
   route.
 - `@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556; generated producers and Rust client resume,

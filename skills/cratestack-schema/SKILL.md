@@ -81,7 +81,13 @@ would not parse). There is no `@db.JsonB`; use the `Json` scalar.
 Arity suffixes go at the end: `T` required, `T?` optional, `T[]` list. On a
 schema with a `datasource`, a **list-arity scalar or enum model field is rejected** —
 there is no SQL bind representation for it. Model it as a relation, or drop the
-datasource block if the schema is client-only.
+datasource block if the schema is client-only. **Exception *(unreleased on main, after 0.24.0, cratestack#1569, refs #1448, #1450)*:** on a
+Postgres datasource a list of `String`, `Cuid`, `Int`, `BigInt`, `Float`, `Boolean`, `Uuid` or `DateTime` is a
+`NOT NULL` array column (`text[]`, `bigint[]`, `uuid[]`, ...). An empty list is `'{}'`, never `NULL`, so there is no
+NULL-versus-empty distinction in a model. Still refused, with a message naming
+model, field and type: arrays of an enum, `Decimal`, `Bytes` or `Json`. **Every** list field on a `sqlite`
+datasource is refused ("SQLite has no array type"); there is no JSON-text fallback. Filters, builders and clients:
+`cratestack-data-integrity` ("Array columns").
 
 **An `enum` is a string at rest and on the wire.** Postgres gets a `TEXT` column plus a
 membership `CHECK` (no `CREATE TYPE`; `cratestack-migrate/src/emit/postgres/columns.rs`), and
@@ -299,11 +305,11 @@ existed. Use model-level `@@allow("read", …)`, or `@readonly` / `@server_only`
 argument on `@@unique` / `@@index` is *since 0.8.14*. The docs site
 shows `using: "gist"` with quotes — that is wrong and will be rejected.
 
-**`@@id([...])` compiles under `include_server_schema!(.., db = Postgres)` only** *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*. There it
-gets a generated `<Model>Key` and typed `find_unique` / `create` / `update` / `delete` / `upsert` builders, and **no**
-REST routes, RPC ops or generated client methods. `db = None`, `include_embedded_schema!`, `include_client_schema!` and
-the CLI generators still reject it. Through 0.24.0 every entry macro rejected it. Details: `cratestack-server`
-("Composite primary keys").
+**`@@id([...])` compiles under `include_server_schema!(.., db = Postgres)`** *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)* **and
+`include_embedded_schema!`** *(unreleased on main, after 0.24.0, cratestack#1571, refs #1449)*. Each gets a generated `<Model>Key` and typed `find_unique` / `update` / `delete` /
+`upsert` builders (Postgres also `create` and `claim`), and **no** REST routes, RPC ops or generated client methods.
+`db = None`, `include_client_schema!` and the CLI generators still reject it. Through 0.24.0 every entry macro
+rejected it. Details: `cratestack-server` ("Composite primary keys") and `cratestack-embedded`.
 
 ## Storage names: `@@map` and `@map` *(since 0.20.1, cratestack#1375)*
 

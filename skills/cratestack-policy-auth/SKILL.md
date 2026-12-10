@@ -129,10 +129,24 @@ Terms combined with `&&`, `||` and parentheses.
 | `hasRole("admin")` | the `roles` list contains that string, or `auth().role` is exactly it, or `auth().actor.role` is exactly it *(since 0.17.1, cratestack#1243: `roles` is new and the two legacy reads are independent; through 0.17.0 one `role`, then `actor.role` only when `role` was absent)* |
 | `inTenant("acme")` | `auth().tenant.id` is exactly that string |
 | `field == auth().x` | compare a column to an auth claim (dotted paths work: `auth().organization.id`) |
-| `field == "literal"` / `!=` | compare a column to a bool, int or string literal |
+| `field == "literal"` / `!=` | compare a column to a bool, int or string literal; string literals are restricted, see below |
 | `field in [A, B, C]` / `not in [...]` *(since 0.9.1)* | membership; an empty list is a compile error |
 | `a.b.c` | a relation path, with quantifiers `ToOne`, `Some`, `Every`, `None` |
 | a bare field | **only** for a `Boolean` + required field; anything else is a compile error |
+
+**String literals are restricted** *(unreleased on main, after 0.24.0, cratestack#1572, refs #1392; breaking)*. One reader in `cratestack-policy` (`syntax/literal.rs`) scans a
+`"..."` or `'...'` literal whole for the `&&` / `||` splitter, the comparison split and the `in [...]` bracket and
+element splits, and `cratestack contract ops` shares it. A literal containing `&&`, `||`, `==`, `!=`, `(`, `)`, a
+backslash (`\`) or **a quote of the other kind** (`"it's"`, `'say "hi"'`), and a literal that is never closed, is a
+**compile error** naming the term and the offending text ("policy term `…` is ambiguous", "unterminated string
+literal in policy term `…`"). `cratestack contract ops` marks such a rule `unanalysed`. **Breaking:** these compiled
+before, and read differently (`label == "(x" || published || label == ")"` was one comparison, not the three-way OR it
+looks like); refusing them means no policy changes meaning on upgrade. Reword the literal, or compare against an enum
+value or a field. Commas, brackets, a lone `=`, `&` or `|` inside a literal are plain values, and a bracket inside a
+literal (`label == "x in [y]"`) no longer turns the comparison into a membership test. Backslashes are refused, not
+unescaped (unescaping like `@regex`/`@default` is step 2 of cratestack#1392, still open). The macros and the
+`contract ops` analysis agree on this rule (`crates/cratestack-pg/tests/contract_ops_agreement.rs`); the error text is
+asserted in `crates/cratestack-macros/src/policy/model/tests_literal_readings.rs`.
 
 Procedure policy adds predicates over the decoded arguments —
 `InputFieldIsTrue { field }` and friends.

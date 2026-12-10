@@ -56,7 +56,7 @@ Emitted into `cratestack_schema`: `models`, `types`, `inputs`
 for a `@server_only` field, here and in the Dart client — the server refuses
 such keys; the generated Dart model class still declares the field, so a value
 a pre-0.13.0 server leaked through a `@computed` procedure output may sit in
-client state or logs), per-model field/selection modules, `procedures` (one
+client state or logs; a list-valued scalar field *(unreleased on main, after 0.24.0, cratestack#1569, refs #1448, #1450)* rides on the model and the create/update inputs in the Rust, TypeScript and Dart clients but is **left out of the typed `FindMany` `where`**, because `eq` / `in` / `lt` there would compare whole arrays, and `<field>__has` is reachable through the REST/RPC query only), per-model field/selection modules, `procedures` (one
 submodule per procedure with `Args` and `Output`), and `client` with `Client`,
 per-model `<M>Client` and `ProceduresClient`.
 

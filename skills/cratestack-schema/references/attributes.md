@@ -84,7 +84,7 @@ the migration writes a comment and no statement (drop and re-add by hand). `migr
 `attgenerated`. SQLite: `@generated` writes `GENERATED ALWAYS AS (..) STORED` in `CREATE TABLE`; `ADD COLUMN` of a stored
 column is a comment (SQLite refuses it); `@identity` writes a comment and no clause (SQLite has no identity column).
 **Not there:** the embedded runtime's own table builder (`cratestack-rusqlite` `create_table_sql`) does not know either
-attribute; 16/32-bit integer scalars, array columns, `Json` verified as `jsonb` and `Bytes` length checks (rest of #1448).
+attribute; 16/32-bit integer scalars, `Json` verified as `jsonb` and `Bytes` length checks (rest of #1448). Array columns are no longer in this list *(unreleased on main, after 0.24.0, cratestack#1569, refs #1448, #1450)*: see the arity paragraph in `SKILL.md`.
 
 ### Spelling rules for field attributes *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*
 
@@ -173,7 +173,7 @@ accepted: after upgrading it gets `422`.
 | --- | --- | --- |
 | `@@allow("action", expr)` | quoted action (either quote) + expression | Actions: `list`, `detail`, `read`, `create`, `update`, `delete`, `all`. `read` groups `list` + `detail`. The expression is parsed at macro time. On 0.14.0 the form and the action were checked by nothing, and any other spelling was **silently skipped**. *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*: `cratestack check` requires exactly `@@allow(` + a quoted action from this list + `,` + a non-empty expression + `)`, ending the line (a trailing `//` comment is fine). |
 | `@@deny("action", expr)` | same | Same rules and actions: `all` covers every slot. A skipped `@@deny` made the model more permissive than written. |
-| `@@id([a, b])` | ≥2 fields | Real scalar fields, no repeats. Mutually exclusive with field-level `@id`. Listed fields must not carry `@readonly` / `@server_only` / `@version`. **Compiles only under `include_server_schema!(.., db = Postgres)`** *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)* (typed builders via `<Model>Key`, no REST/RPC/client surface); every other entry macro and the CLI generators reject it. |
+| `@@id([a, b])` | ≥2 fields | Real scalar fields, no repeats. Mutually exclusive with field-level `@id`. Listed fields must not carry `@readonly` / `@server_only` / `@version`. **Compiles only under `include_server_schema!(.., db = Postgres)`** *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)* **and `include_embedded_schema!`** *(unreleased on main, after 0.24.0, cratestack#1571, refs #1449)* (typed builders via `<Model>Key`, no REST/RPC/client surface); `db = None`, `include_client_schema!` and the CLI generators reject it. |
 | `@@unique([a, b], where: "…")` | ≥1 field; ≥2 unless `where:` present | Only key accepted is `where`, at most once, value must be a quoted string. Duplicate field lists rejected. |
 | `@@index([a], using: gist, opclass: "…", where: "…")` | ≥1 field | `using:` is a **bare identifier**; `opclass:` is a **quoted string**; `where:` is quoted SQL passed through verbatim. Duplicate `(fields, using)` pairs rejected — same fields with a different `using` is legal. |
 | `@@paged` | **bare only** | Changes the list return type to `Page<Model>`. There is no `mode:` argument: cursor paging *(since 0.19.4, cratestack#1304)* is the `?cursor=` query key on the same model, and requires `@@paged`. |
