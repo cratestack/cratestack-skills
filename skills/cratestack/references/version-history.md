@@ -181,6 +181,15 @@ release is cut, move each item under its release heading.
   cap is `resource_exhausted` (429) before any frame, on SSE and cbor-seq, counted per binding (not added to WebSocket or
   WebTransport). Generated subscribe handlers call `admit_subscribe_stream` / `serve_subscription_admitted`, so a crate must
   rebuild. Owner: `cratestack-rpc` (`references/subscriptions.md`), with `cratestack-troubleshooting`.
+- **Rust REST client: a streamed call for every list-returning procedure** (cratestack#999, PR #1525)
+  *(unreleased on main)*. **Additive.** `ProceduresClient::<procedure>_streamed(args, headers)` beside each
+  list-returning procedure's method (`@stream` or plain `T[]`, computed-bearing items included), returning
+  `Result<ClientStream<Item>, ClientError>`; `ClientStream<O>` is the new alias for
+  `mpsc::Receiver<Result<O, ClientError>>`, exported from `cratestack-client-rust`. A `@stream` procedure streams
+  as cbor-seq (first item before the handler finishes); a plain `T[]` is answered buffered and replayed item by item
+  (no time-to-first-byte gain). Not on `client::Procedures` or `FakeProcedures`. A user procedure `<x>_streamed`
+  next to `<x>` collides with it. RPC unchanged. Owner: `cratestack-clients` ("Streamed calls on the REST client"),
+  with a pointer in `cratestack-rpc`.
 - **`Bytes`, `Geography` and `Geometry` are CBOR byte strings** (cratestack#1425) *(since 0.21.0, unreleased on main)*.
   **Breaking on the wire, CBOR only; upgrade readers first, no switch.** Generated models, `type` blocks,
   procedure `Args`, CRUD inputs and patch shapes (Rust client), `/rpc/batch` frames and CBOR socket items write
