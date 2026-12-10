@@ -226,6 +226,9 @@ release is cut, move each item under its release heading.
 - **Signed offline queue** (cratestack#1015, PR #1550) *(unreleased on main, after 0.24.0)*. **Additive.** Rust client
   `OfflineQueue` over `SqliteStateStore` (`OfflineQueueStore`); sign at creation, counter and bytes in one transaction,
   `flush` -> `FlushReport`. No reply verification, no TypeScript / Dart / Redis queue. Owner: `cratestack-clients`.
+- **Flutter runtime under an envelope** (cratestack#1011 unary half, PR #1551) *(unreleased on main, after 0.24.0)*. **Additive.**
+  `FlutterRuntime::with_envelope(config, &FlutterClientEnvelope, OP_CONTRACTS)`, `FlutterRuntimeEnvelope::CoseMac0`; unary calls
+  only, streams refused (`envelope_streams_unsupported`) until #1009. Owner: `cratestack-clients`.
 - **`insert_if_absent`: targetless and expression-index conflict targets, INSERT-only forms** (cratestack#1443, PR #1532)
   *(unreleased on main)*. **Additive.** `ConflictTarget::any()` (`ON CONFLICT DO NOTHING`) and
   `ConflictTarget::expression(&[..])` (Postgres and `cratestack-rusqlite`), `ConflictTarget` is now `#[non_exhaustive]`;

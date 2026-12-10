@@ -460,6 +460,18 @@ procedure, and every REST package's adapter request builder gains a `stream:` fl
 providers, model list routes (`GET /<model>`). Not signed. Source:
 `crates/cratestack-client-dart/tests/streamed_procedures_rest.rs`, `tests/fixtures/streamed_procedures_rest_test.dart`.
 
+### Flutter runtime under an envelope *(unreleased on main, after 0.24.0, cratestack#1551, refs #1011)*
+
+`cratestack-client-flutter` (feature `cose`, which now also enables `cratestack-client-rust/cose`) has
+`FlutterRuntime::with_envelope(config, &FlutterClientEnvelope, OP_CONTRACTS)`, handing the envelope to
+`RuntimeHandle::with_envelope`: a signed **unary** call works in Sign1 and Mac0 (`FlutterRuntimeEnvelope` gains
+`CoseMac0`). `config.transport.envelope` must name the envelope's mode, the codec must be CBOR and raw requests must be
+RPC ones (`BadInput` otherwise); `FlutterRuntime::new` still refuses a config that names an envelope, pointing at
+`with_envelope`. **A stream under an envelope is still refused** as `envelope_streams_unsupported` until client
+verification of chain mode (#1009); do not tell a user a signed Flutter stream works. Source:
+`crates/cratestack-client-flutter/src/runtime.rs`, `src/cose/envelope.rs`; test
+`crates/cratestack-client-flutter/tests/cose_runtime.rs` (the live round trip needs `cose_roundtrip_server`).
+
 ### Signing requests from Dart *(since 0.15.4, cratestack#1151)*
 
 The generated Dart client sends **unsigned** requests. A server behind the COSE
