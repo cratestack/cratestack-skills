@@ -173,7 +173,7 @@ and, when the schema has them, `db.subscriptions()` *(since 0.17.1)* and `db.top
 
 ## Composite primary keys: `@@id([a, b])` *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*
 
-Under `include_server_schema!("…", db = Postgres)` **only**, a model with `@@id([a, b])` compiles. The macro emits
+Under `include_server_schema!("…", db = Postgres)` (and, for the embedded role, `include_embedded_schema!`, see `cratestack-embedded`), a model with `@@id([a, b])` compiles. This section is the Postgres side. The macro emits
 `models::<Model>Key`: one `pub` named field per key column in declaration order, `new(..)`, and `From<(A, B)>`. It
 implements `PgKey` (`cratestack-sqlx`, re-exported by `cratestack-pg`), which the single-row builders take instead of
 `Type + Encode`. From `crates/cratestack-pg/tests/composite_key.rs` (fixture `tests/fixtures/composite_key.cstack`,
@@ -199,8 +199,8 @@ Supported: `find_unique`, `create`, `update`, `delete`, `upsert` (pool, `bind(ct
 **Not supported, and do not write it:**
 - No REST routes, RPC ops, `OPS` / `ROUTE_TRANSPORTS` entries or generated client methods for a composite model, in
   any client generator.
-- `db = None`, `include_embedded_schema!`, `include_client_schema!` and the CLI generators still reject `@@id([...])`
-  (the message names issue #1449).
+- `db = None`, `include_client_schema!` and the CLI generators still reject `@@id([...])` (the message names issue
+  #1449). `include_embedded_schema!` accepts it *(unreleased on main, after 0.24.0, cratestack#1571, refs #1449)*: see `cratestack-embedded`; its key type implements `SqliteKey`, not `PgKey`.
 - Batch operations keep the scalar key bound: a composite key is a compile error there.
 - No composite foreign keys (a relation has one local field and one reference).
 

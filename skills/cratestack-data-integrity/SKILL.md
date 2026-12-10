@@ -31,7 +31,7 @@ complete — per-item expected version, per-item policy, savepoint isolation, a
 designed response envelope — and are referenced **nowhere** in the codegen. They
 are callable only from hand-written Rust inside a procedure. The only batch
 *endpoint* that exists is `POST /rpc/batch`. Composite `@@id([...])` parses, emits correct DDL, and *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)* has typed Postgres builders under
-`include_server_schema!(.., db = Postgres)`; no REST/RPC route serves it, and every other entry macro rejects it.
+`include_server_schema!(.., db = Postgres)`, and embedded SQLite ones under `include_embedded_schema!` *(unreleased on main, after 0.24.0, cratestack#1571, refs #1449)*; no REST/RPC route serves it, and `db = None`, the client macro and the CLI generators reject it.
 
 **Validated and then discarded.** `@@retain(days: N)` lands on the descriptor and
 **nothing ever reads it** — there is no GC job. `@isolation("serializable")` was
@@ -766,7 +766,7 @@ db.item().delete_many().where_(..).order_by(item::id().asc()).limit(500).run(&ct
 ```
 
 - **`.set_expr(column, ValueExpr)`**, repeatable, combinable with `.set(input)`: `attempts() + 1`, `attempts() - n`,
-  `ValueExpr::{greatest, least, coalesce}([..])`, `ValueExpr::array_append(array, element)` (scalar element only),
+  `ValueExpr::{greatest, least, coalesce}([..])`, `ValueExpr::array_append(array, element)` (scalar element only), `ValueExpr::array_cat(array, other)` *(unreleased on main, after 0.24.0, cratestack#1569, refs #1448, #1450)*,
   leaves `ValueExpr::column(f)` / `ValueExpr::bind(v)`. Literals are binds; the right side reads the pre-update row; a
   column set twice is a `Validation` error; `@version` still bumps.
 - **`.order_by(..).limit(n)`** on both: `WHERE pk IN (SELECT pk FROM t WHERE <filters> AND <policy> ORDER BY .. LIMIT n)`.
@@ -776,8 +776,8 @@ db.item().delete_many().where_(..).order_by(item::id().asc()).limit(500).run(&ct
   `FilterOp::IsNotDistinctFrom`, `FilterExpr::row_not_distinct_from(sql_values)` and
   `.where_row_not_distinct_from(values)` on the bulk builders. `field.eq(SqlValue::NullString)` matches nothing;
   `is_not_distinct_from(SqlValue::NullString)` matches NULLs. On the read builders too, see the next section.
-- **Not there:** `set_expr` / `.order_by` / `.limit` on the SQLite delegates, `col = ANY($1)` with array binds, and any
-  REST, RPC or client form (rest of #1450).
+- **Not there:** `set_expr` / `.order_by` / `.limit` on the SQLite delegates, and any REST, RPC or client form of the
+  bulk builders (rest of #1450). The `col = ANY($1)` array bind now exists as `FieldRef::any_of`, see "Array columns".
 
 ### `latest_per`, `distinct_on`, `where_latest`, `after_tuple` *(unreleased on main, cratestack#1537, refs #1447; Postgres only)*
 
@@ -805,7 +805,7 @@ db.shape_transition().bind(ctx).find_many()
 - `.after_tuple(cols, values, direction)`: one row-value bound, `<` for `Desc`; ordered by the columns unless
   `.order_by(..)`. Column/value count mismatch or a `NULL` value is `Validation`.
 - A `.lock(..)` / `.for_update()` before the switch is refused (`BadRequest`) when built or run.
-- Already there, not new: anti-join is `FilterExpr::relation_none(..)`; `= ANY(array)` is `FieldRef::in_(..)`.
+- Already there, not new: anti-join is `FilterExpr::relation_none(..)`; `= ANY(array)` is `FieldRef::in_(..)` (and `FieldRef::any_of(..)` with one array bind *(unreleased on main, after 0.24.0, cratestack#1569, refs #1448, #1450)*).
 - **Not there:** the parent-joined `latest_child(..)` form, REST / RPC / clients, SQLite (rest of #1447).
 - *(Unreleased on main, after 0.24.0, cratestack#1564, refs #1450, #1447.)* Postgres tests now cover `relation_none` applying the related model's read scope
   and soft delete (`crates/cratestack-pg/tests/relation_none_scope.rs`) and `entry_id` bounds pruning partitions in `latest_per` /
@@ -837,7 +837,7 @@ db.row_match().bind(ctx).find_many()
   **closed enum** (one variant), so no collation name is ever caller text. `OrderClause` gained a public `collation: Option<Collation>`
   field: a struct-literal construction must add `collation: None` (`FieldRef::asc` / `desc` and `OrderClause::column` do it).
   The test skips its comparison against the column's own collation when the database lacks the ICU collation `und-x-icu`.
-- Not done: `latest_child(..)` and the `= ANY(array)` bullet of #1450 (needs array columns, #1448).
+- Not done: `latest_child(..)`. The `= ANY(array)` bullet of #1450 shipped as `FieldRef::any_of` with array columns, see "Array columns".
 
 ## Trusted proxy and client IP
 
@@ -993,14 +993,44 @@ authoring rules. Runtime facts that matter here:
 - For an `@isolation` procedure *(since 0.14.1)*, the output's resolvers run inside
   its transaction and re-run on retry — see "Transaction isolation".
 
+## Array columns *(unreleased on main, after 0.24.0, cratestack#1569, refs #1448, #1450)*
+
+Postgres only, scalar elements only (`String`, `Cuid`, `Int`, `BigInt`, `Float`, `Boolean`, `Uuid`, `DateTime`; the
+schema rules are in `cratestack-schema`). A list field is a `NOT NULL` array column; an empty list is `'{}'`. From
+`crates/cratestack-pg/tests/array_columns.rs` (fixture `tests/fixtures/array_columns.cstack`, model `ArRow`):
+
+```rust
+db.ar_row().find_many().where_(ar_row::tags().has("t2"));                    // $1 = ANY(tags)
+db.ar_row().find_many().where_(ar_row::id().any_of([1_i64, 3, 99]));         // id = ANY($1), one array bind
+ValueExpr::array_append(ar_row::tags(), "one")                               // in set_expr
+ValueExpr::array_cat(ar_row::counts(), ValueExpr::bind(vec![7_i64, 8]))      // array_cat(counts, $1)
+```
+
+- **Binds:** `SqlValue::Array(SqlArray)`; `Vec<T>` is `IntoSqlValue` for each element type. Create and update inputs
+  carry the list, and a given list **replaces** the column.
+- **`FieldRef::any_of(values)`** works on a scalar column (`uuid`, `bigint`, `text`; an empty list matches nothing) and
+  is the array-bind form of `in_`. **`FieldRef<M, Vec<T>>::has(element)`** tests membership of one element.
+- **REST and RPC:** `?<field>__has=x` (for example `?tags__has=x`). The typed `FindMany` `where` of the Rust,
+  TypeScript and Dart clients leaves a list field out (`eq` / `in` / `lt` would compare whole arrays), so `has` is
+  reachable through the REST/RPC query only, not as a typed client filter. A client-only schema with a scalar list
+  field loses it from `where` too. The list does ride on the model and the inputs in all three clients.
+- **Migrations:** DDL is `{base}[] NOT NULL`. Postgres introspection reads a `NOT NULL` array back as the list; a
+  nullable array (and `int4[]`) stays unmapped, not guessed.
+- **SQLite refuses it:** every list field on a `sqlite` datasource is a schema error, and `any_of` reaching a SQLite
+  delegate through `where_` fails with the binder's error instead of panicking
+  (`crates/cratestack-rusqlite/tests/array_filters_refused.rs`).
+- **Not shipped:** arrays of enum, `Decimal`, `Bytes` or `Json`; a nullable array column; 16/32-bit integers and
+  `Json`-as-`jsonb` verification (rest of #1448).
+
 ## Composite primary keys
 
 `@@id([a, b])` requires at least two distinct scalar fields, is mutually
 exclusive with any field-level `@id`, and rejects `@readonly`, `@server_only`,
 `@version` and `@computed` members.
 
-**Where it compiles** *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*: `include_server_schema!(.., db = Postgres)` only, with a generated `<Model>Key` and typed
-builders (see `cratestack-server`, "Composite primary keys"). `db = None`, `include_embedded_schema!`,
+**Where it compiles** *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*: `include_server_schema!(.., db = Postgres)` with a generated `<Model>Key` and typed
+builders (see `cratestack-server`, "Composite primary keys"), and `include_embedded_schema!` *(unreleased on main, after 0.24.0, cratestack#1571, refs #1449)* with `find_unique` (also projected), `update`, `delete`
+and `upsert` on SQLite (see `cratestack-embedded`). `db = None`,
 `include_client_schema!` and the CLI generators still reject it with a message pointing at issue #1449; through 0.24.0
 all of them did. A composite model has no REST routes, RPC ops or client methods. The DDL emitters collect every
 flagged column into one `PRIMARY KEY (a, b)` clause on both backends.

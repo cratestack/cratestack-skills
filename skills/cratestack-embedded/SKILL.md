@@ -227,6 +227,26 @@ runtime.with_connection(|conn| {
 Dropping `tx` without committing rolls back. Batch writes already run in one
 transaction with a `SAVEPOINT` per item; the cap is 1000 items.
 
+## Composite primary keys: `@@id([a, b])` *(unreleased on main, after 0.24.0, cratestack#1571, refs #1449)*
+
+`include_embedded_schema!` accepts `@@id([a, b])` (it did not through 0.24.0). The macro emits `models::<Model>Key`
+(one named field per key column, `new(..)`, `From` a tuple) implementing the new `SqliteKey` trait in
+`cratestack-rusqlite`; a blanket impl covers every single-column key, so models with a scalar `@id` are unchanged.
+From `crates/cratestack-sqlite/tests/composite_key.rs` (fixture `JobTransition`, `@@id([jobId, seq])`):
+
+```rust
+let db = ModelDelegate::<JobTransition, JobTransitionKey>::new(&runtime, &JOB_TRANSITION_MODEL);
+db.create(CreateJobTransitionInput { jobId: 1, seq: 2, state: "running".to_owned(), note: None }).run()?;
+let found = db.find_unique(JobTransitionKey::new(1, 2)).run()?;
+let by_tuple = db.find_unique((2, 1).into()).run()?;
+```
+
+`find_unique` (also the projected form), `update`, `delete` and `upsert` match every key column (the upsert conflict
+target is all of them), and the DDL carries a table-level `PRIMARY KEY (a, b)`. **Not shipped:** REST routes, RPC ops,
+generated clients and composite foreign keys; `include_client_schema!` and the CLI generators still refuse `@@id`.
+The embedded layer enforces no policies, so the only refusals are the table's own (the composite `PRIMARY KEY`, a key
+that matches no row).
+
 ## What the macro refuses to compile
 
 These are hard `compile_error!`s at macro expansion, not runtime surprises:
@@ -239,7 +259,6 @@ These are hard `compile_error!`s at macro expansion, not runtime surprises:
 | `extension pgvector` / `extension postgis` | Postgres-only, rejected regardless of features |
 | an `mcp { }` block, `@mcp(tool)`, or `@@mcp(resource: …)` *(since 0.13.0)* | MCP needs policy enforcement, which embedded does not do; rejected permanently |
 | `extension webtransport { }` *(since 0.17.1)* / `extension websocket { }` *(since 0.18.0)* | Server subscription bindings; the embedded role serves no subscriptions, so the block could only be a silent no-op |
-| composite `@@id([...])` | Rejected by `include_embedded_schema!` (the typed builders exist for `include_server_schema!(.., db = Postgres)` only *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*) |
 | a `Decimal` field with no `decimal = …` macro argument | Backend must be chosen explicitly |
 
 And these are **silently skipped** rather than rejected — the more dangerous
