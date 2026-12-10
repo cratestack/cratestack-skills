@@ -384,7 +384,10 @@ from absence would be an existence oracle. See `cratestack-policy-auth`.
 reopen; the socket stays open, so other subscriptions on it are unaffected, and generated clients do
 not fall back to another binding. The same code **without** `details` is the per-socket subscription
 cap (`WebSocketLimits`, 64 by default): cancel one first. Before 0.19.3 the Rust client showed either
-as `internal`.
+as `internal`. *(unreleased on main, cratestack#1520)* On an HTTP stream (SSE or cbor-seq), a 429 `resource_exhausted`
+(`TOO_MANY_REQUESTS` on REST) with a JSON body and no frame is the opt-in `SubscribeStreamCap`: the principal
+already holds the configured number of concurrent HTTP streams. Close one, or reopen with jittered backoff; the
+slot frees when a stream ends however it ends. If you never installed the cap, it is not this.
 
 **A live subscription ends with `session_ended`, `principal_suspended`, `device_revoked` or `revocation_resync`** *(since 0.20.5, cratestack#1381)*.
 Read `details.reason` (Rust `stream_end_reason()`, TypeScript `endReason`, Dart `endReason`). The first three
@@ -466,6 +469,14 @@ write is classified as an insert, skipping the update-policy gate — but
 `deleted_at` is not in the `SET` list, so the row stays tombstoned and the next
 `find_unique` returns `None`. Known defect; see `cratestack-data-integrity`.
 `.do_nothing()` returns `Conflict` instead.
+
+**`.upsert(..).do_nothing()` fails `permission denied for table ...`, or the model has a server-generated id and
+`.upsert` does not compile** *(the fix is unreleased on main, cratestack#1521)*. `.do_nothing()` row-locks with
+`SELECT ... FOR UPDATE`, which Postgres allows only with `UPDATE` privilege, and `.upsert` needs a client-supplied
+id. For an `INSERT` + `SELECT` role or a server-generated id use `.insert_if_absent(input)` with
+`.on_conflict(ConflictTarget::columns(..))`. It returns `InsertIfAbsentOutcome::{Inserted(M), Existing(Option<M>)}`;
+`Existing(None)` is not "missing": `.without_read_back()`, a row the read policy hides, a soft-deleted row or a
+row deleted in between. See `cratestack-data-integrity`.
 
 **`@isolation("serializable")` had no effect through 0.14.0.** On every release
 through 0.14.0 it was parse-validated and then ignored: the procedure ran at

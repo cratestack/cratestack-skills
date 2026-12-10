@@ -169,6 +169,18 @@ release is cut, move each item under its release heading.
 - **Migration runner lock and newer-database refusal** (cratestack#1440, PR #1519) *(unreleased on main)*. `apply_pending`
   holds `MIGRATION_LOCK_KEY`; an unknown applied id is refused (`migration_database_ahead`, `MigrationStatus::Ahead`).
   Owner: `cratestack-migrations`, with `cratestack-troubleshooting`.
+- **`insert_if_absent`: lock-free insert-or-read** (cratestack#1376, PR #1521) *(unreleased on main)*. **Additive.**
+  `db.<model>().insert_if_absent(input)` on the Postgres delegates (plain and `.bind(ctx)`) and `cratestack-rusqlite`;
+  `.on_conflict(ConflictTarget)`, `.without_read_back()`, `.preview_sql()`, `.run` / `.run_in_tx`;
+  `InsertIfAbsentOutcome::{Inserted(M), Existing(Option<M>)}`. One `INSERT ... ON CONFLICT DO NOTHING RETURNING`, then a
+  plain `SELECT` on conflict (read policy and soft-delete apply), so `INSERT` + `SELECT` privileges suffice where
+  `.upsert(..).do_nothing()` needs `UPDATE`. Server-side Rust API only. Owner: `cratestack-data-integrity`, with
+  `cratestack-troubleshooting`.
+- **`SubscribeStreamCap`: per-principal cap on concurrent HTTP subscription streams** (cratestack#1424, PR #1520)
+  *(unreleased on main)*. **Additive, off by default.** `router.layer(axum::Extension(SubscribeStreamCap::new(n)))`; over the
+  cap is `resource_exhausted` (429) before any frame, on SSE and cbor-seq, counted per binding (not added to WebSocket or
+  WebTransport). Generated subscribe handlers call `admit_subscribe_stream` / `serve_subscription_admitted`, so a crate must
+  rebuild. Owner: `cratestack-rpc` (`references/subscriptions.md`), with `cratestack-troubleshooting`.
 - **Rust REST client: a streamed call for every list-returning procedure** (cratestack#999, PR #1525)
   *(unreleased on main)*. **Additive.** `ProceduresClient::<procedure>_streamed(args, headers)` beside each
   list-returning procedure's method (`@stream` or plain `T[]`, computed-bearing items included), returning
