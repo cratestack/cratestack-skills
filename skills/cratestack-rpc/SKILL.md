@@ -388,9 +388,11 @@ the incremental guarantee is scoped to `application/cbor-seq`.
 REST serves the same `application/cbor-seq` for a list-returning procedure, and the generated REST clients read it
 incrementally: Rust `<procedure>_streamed`, TypeScript `<name>Stream` (needs the optional `@cratestack/cbor` peer) and
 Dart `<name>Streamed` *(the last two unreleased on main, after 0.24.0, cratestack#1548 and #1544)*; the last two
-are in `cratestack-clients`. A **signed** request cannot read it as a stream through those clients: chain mode answers a
-signed request that asks for `application/vnd.cratestack.cose-seq+cbor-seq` with signed checkpoints, and no client
-verifies them yet (`cratestack-server`, "Signed streams, chain mode").
+are in `cratestack-clients`. A **signed** request can read it as a stream only through the Rust clients *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)*: chain mode answers a
+signed request that asks for `application/vnd.cratestack.cose-seq+cbor-seq` with signed checkpoints, and the Rust client
+(`post_list_streamed`, `<procedure>_streamed`, `call_streaming`, Sign1 envelope) verifies them in `Verified` or `Optimistic`
+mode; the TypeScript and Dart clients do not verify and refuse a checkpoint (`cratestack-server`, "Signed streams, chain
+mode"; `cratestack-clients`, "Signed streams (Rust)").
 
 *(unreleased on main, cratestack#1525)* The generated Rust **REST** client reads a list procedure through
 `<procedure>_streamed` (`ClientStream<Item>`); the RPC client's `call_streaming` is unchanged. See

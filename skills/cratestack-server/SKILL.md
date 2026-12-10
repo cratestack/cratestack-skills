@@ -767,8 +767,9 @@ envelope fits; a windowed and a `nonce` Sign1 envelope together do not. Source: 
 `crates/cratestack-redis/tests/replay_window.rs` (skips without Redis).
 
 **Signed streams, chain mode** *(unreleased on main, after 0.24.0, cratestack#1545, refs #1008, first slice)*.
-**Server half only: no client verifies the checkpoints** (Rust, TypeScript and Dart; #1009 open), so do not tell a user
-the generated clients can read a signed stream. A signed request whose `Accept` names
+**This paragraph is the server half.** The Rust client verifies the checkpoints *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)* (`cratestack-clients`, "Signed streams
+(Rust)"); TypeScript and Dart do not (#1009 stays open for them), so do not tell a user their TypeScript, Dart or Flutter
+client can read a signed stream. The reusable verifier is `CoseEnvelope::chain_verifier` (`ChainVerifier`, `ChainError`). A signed request whose `Accept` names
 `application/vnd.cratestack.cose-seq+cbor-seq` (`COSE_SEQ_MEDIA_TYPE`) gets a `@stream` answer, REST and RPC, as the bare
 cbor-seq items the handler wrote plus `Tag(48901, COSE_Sign1)` checkpoints (`RPC_STREAM_CHECKPOINT_TAG`); a request that
 does not ask is answered as before, and a route that does not stream is still one sealed message. The chain is `h0 =
@@ -888,7 +889,7 @@ Traps:
    *(Unreleased on main, cratestack#1527)* A wrapper that does not also forward `seal_response_shared`
    still works, but seals through the copying path; see below.
 4. **Streams cannot be sealed yet** (ADR 0006 P1; *unreleased on main, after 0.24.0*: chain mode signs a `@stream` answer for
-   a request that asks, with no client verification, see "Signed streams, chain mode" above). A signed RPC subscription is
+   a request that asks, verified by the Rust client only, see "Signed streams, chain mode" above). A signed RPC subscription is
    a **sealed `406`** before its handler runs, in `Required` and `Optional` alike,
    **unless the schema marks it `@frames(unsigned)`** *(since
    0.20.4, cratestack#1378)*: then the open is verified like a unary call and the

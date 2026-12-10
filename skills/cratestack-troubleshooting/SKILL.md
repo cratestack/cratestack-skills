@@ -711,8 +711,8 @@ handler runs). Sign it, or use `GET` where the policy allows an unsigned subscri
 **A generated client refuses a subscription locally, sending nothing** *(since 0.20.4,
 cratestack#1378)*. A client that holds an envelope opens only a subscription marked `@frames(unsigned)`.
 Rust: `EnvelopeError::StreamsUnsupported` (`envelope_streams_unsupported`) for an unmarked subscription
-(a model feed is never marked), a `WebSocket` / `WebTransport` pin, a REST route on `wasm32`, or a
-`*_streamed` / `@stream` call. TypeScript: a `CratestackSubscriptionError` with code
+(a model feed is never marked), a `WebSocket` / `WebTransport` pin, a REST route on `wasm32`, or (through 0.24.0; *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)* now only with a Mac0 envelope or a
+non-CBOR codec) a `*_streamed` / `@stream` call. TypeScript: a `CratestackSubscriptionError` with code
 `streams_unsupported` for an unmarked subscription or a `"websocket"` / `"webtransport"` pin when
 `subscriptions.seal` is set. Dart: a `CratestackSubscriptionException` with code `streams_unsupported`, but only when
 `CratestackSubscriptionOptions(sealsSubscriptions: true)` is set (the same cases, thrown before anything is connected
@@ -896,7 +896,9 @@ Source: `packages/cratestack-cbor/src/sealed.ts`, `packages/cratestack-ts-types/
 | `CoseFailure` `misuse` | Local: an HMAC secret under 32 bytes, a key of the wrong length, an empty audience, a sealed `/rpc/batch` that is not CBOR both ways, a body that is not a string or bytes, or a failing `external` signer (the message never carries the signer's error) |
 | `external` signer: a refusal after the callback ran (the `CoseFailure` code is not verified) | The signature did not verify under `publicKey`, which Rust refuses before anything is sent. Sign the raw to-be-signed bytes, **not a hash of them** (WebCrypto hashes for ECDSA), with the key that matches `publicKey` |
 | A first call after a `415` goes out named | Intended: a `415` to a compact request switches that op back to named for later calls, sealed or not; the refused call is not retried |
-| Streaming (`stream()`) call is unsigned | `stream()` is never sealed; there is no TypeScript `StreamOpener` (cratestack#1008, #1009) |
+| Streaming (`stream()`) call is unsigned | `stream()` is never sealed; there is no TypeScript chain verifier (cratestack#1009; only the Rust client verifies) |
+| Rust signed stream ends `EnvelopeError::StreamIncomplete` (`envelope_stream_incomplete`) *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)* | The body ended without its terminal checkpoint or inside an item: cut short by a proxy or a failed signing. Never a short success; with `Optimistic`, undo the items since the last checkpoint. Retry the call |
+| Rust signed stream ends `EnvelopeError::Unverified` | A tampered, dropped, reordered or injected item, a checkpoint of another response or key, or bytes after the terminal checkpoint. Not retryable as is: look for a hop that rewrites the body |
 
 ### `Uuid` over CBOR *(since 0.19.6, cratestack#1359)*
 
