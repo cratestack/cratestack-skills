@@ -53,7 +53,7 @@ When this file and `cratestack check` disagree, the checker is right — report 
   relation key it did keep the key out of create and update inputs, so replace
   it with `@readonly` rather than deleting it, or clients can set the key.
 
-### Identity and generated columns *(unreleased, cratestack#1538, refs #1448)*
+### Identity and generated columns *(unreleased on main, cratestack#1538, refs #1448)*
 
 `@identity` and `@generated("<expr>")` declare a column the database fills, where `@default(dbgenerated())` only
 defers to a `DEFAULT` you wrote yourself. Source `crates/cratestack-parser/src/validate/column_generation.rs`,
