@@ -122,6 +122,14 @@ release is cut, move each item under its release heading.
   quote of the other kind, or never closed, is a compile error naming the term. One literal reader in
   `cratestack-policy` serves the macros and `cratestack contract ops`. Unescaping (step 2) is still open. Owner:
   `cratestack-policy-auth` ("String literals are restricted").
+- **`Int @db.SmallInt` / `@db.Integer`** (cratestack#1448, PR #1579) *(unreleased on main, after 0.24.0, cratestack#1579, refs #1448)*
+  **Additive.** Binds an `Int` / `Int?` model field to an existing `smallint` / `integer` Postgres column (`i16` / `i32`);
+  REST and RPC, JSON and CBOR, out-of-range is a client error; migrations emit `SMALLINT` / `INTEGER`; introspection
+  maps `int2` / `int4`; refused on other types, lists, `@version` and SQLite. Owner: `cratestack-schema` +
+  `cratestack-migrations`.
+- **`cratestack check` refuses ambiguous policy literals** (cratestack#1392, PR #1576) *(unreleased on main, after 0.24.0, cratestack#1576, refs #1392)*
+  `check` runs policy attributes through the macros' reader, exit 1 with term, file and line; `contract ops` is
+  unchanged (`unanalysed`). Owner: `cratestack-policy-auth` + `cratestack-cli`.
 - **Array columns** (cratestack#1448, #1450, PR #1569) *(unreleased on main, after 0.24.0, cratestack#1569, refs #1448, #1450)*
   **Additive; one behaviour change** (a list field was a schema error). Postgres: `String`, `Cuid`, `Int`, `BigInt`,
   `Float`, `Boolean`, `Uuid`, `DateTime` lists are `NOT NULL` array columns; `SqlValue::Array`, `FieldRef::any_of`,

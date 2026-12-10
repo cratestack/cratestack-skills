@@ -1017,7 +1017,9 @@ Regenerate every client and rebuild every server together: a client from before 
 no `bigint`. `--rtk` clients need `@reduxjs/toolkit` `^2.2.7` *(floor raised from `^2.0.0`
 in 0.15.4)*, and RTK's development-only serializability check does not know `bigint` (the
 generated README shows the `serializableCheck` option). `Int` is unchanged: still `i64`
-and still a JSON number until a later cutover.
+and still a JSON number until a later cutover. `Int @db.SmallInt` / `@db.Integer` *(unreleased on main, after 0.24.0, cratestack#1579, refs #1448)* change only the Rust client
+(`i16` / `i32`); the generated TypeScript (`number`) and Dart (`int`) clients carry them unchanged and need no
+regeneration. A value outside the column's range is refused by the server as a client error.
 
 ### Ordinal enums are numbers on the wire *(since 0.17.0)*
 
