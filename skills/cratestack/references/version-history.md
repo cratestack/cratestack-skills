@@ -238,8 +238,14 @@ release is cut, move each item under its release heading.
   **Additive.** A signed open with `Accept: application/vnd.cratestack.cose-seq+cbor-seq` is served as a chain (REST and RPC, marked or
   not; `ready` checkpointed at once, quiet streams on the 2 s interval, keep-alive `null`s are items, terminal checkpoint mandatory,
   Mac0 sealed `406`); the Rust client reads an unmarked subscription as a chain under `Auto` / `CborSeq` with Sign1 and CBOR. No schema
-  syntax. SSE and `@frames(unsigned)` unchanged. **TypeScript and Dart do not read it yet.** Owner: `cratestack-rpc`
-  (`references/subscriptions.md`), with `cratestack-clients`, `cratestack-server` and `cratestack-troubleshooting`.
+  syntax. SSE and `@frames(unsigned)` unchanged. **TypeScript reads it over RPC** (PR #1562, below); **Dart does not yet.** Owner:
+  `cratestack-rpc` (`references/subscriptions.md`), with `cratestack-clients`, `cratestack-server` and `cratestack-troubleshooting`.
+- **Signed subscriptions: chain mode in the TypeScript client** (cratestack#1020, PR #1562) *(unreleased on main, after 0.24.0)*.
+  **Additive.** `createSealedSubscriptions(..).chainFetchFor`; the generated reader opens an unmarked subscription as a verified chain
+  on `"auto"` / `"cbor-seq"` and ends only when the terminal checkpoint verified. `"sse"`, a socket pin, a sealer without
+  `chainFetchFor`, Mac0 and a REST route stay refused (`streams_unsupported` / `misuse`), a downgrade is `rejected`. RPC only: a
+  sealed REST open is a `GET` with a body (#1407). Dart still to do. Owner: `cratestack-clients` ("Signed subscriptions as a chain
+  (TypeScript)"), with `cratestack-rpc` and `cratestack-troubleshooting`.
 - **`window` replay mode for device keys** (cratestack#1014, PR #1546) *(unreleased on main, after 0.24.0)*. **Additive.**
   `CoseEnvelope::server_windowed`, `ReplayWindowStore`, `InMemoryReplayWindowStore`, `RedisReplayWindowStore` (keys never
   expire), `SqlxReplayWindowStore`. Server side only. Owner: `cratestack-server`.
@@ -254,10 +260,18 @@ release is cut, move each item under its release heading.
   `RESUMABLE_STREAMS`, `EnvelopeLayerBuilder::resumable_streams`, `Cratestack-Resume` (base64url of the last verified
   checkpoint, at most 8 KiB, signed chain-mode requests on resumable routes only, otherwise a `400`; one uniform refusal
   for every verification failure), `[seq, h_seq, resume]` checkpoints, `CoseSigner::own_verify_key`,
-  `cratestack_core::{ResumeFrom, ResumeCursors, ResumePoint}`. **Not done:** the generated `ProcedureRegistry` does not give a
-  producer its cursor, no client sends the header, `@stream(checkpoint: N)`, unsigned streams. Risks: no expiry, header not in
-  the signed binding. Owner: `cratestack-server`, with `cratestack-schema`, `cratestack-rpc`, `cratestack-clients` and
-  `cratestack-troubleshooting`.
+  `cratestack_core::{ResumeFrom, ResumeCursors, ResumePoint}`. **Not done in this PR:** the generated `ProcedureRegistry` giving a
+  producer its cursor and any client sending the header (both landed in PR #1563, next entry), `@stream(checkpoint: N)`, unsigned
+  streams. Risks: no expiry, header not in the signed binding. Owner: `cratestack-server`, with `cratestack-schema`, `cratestack-rpc`,
+  `cratestack-clients` and `cratestack-troubleshooting`.
+- **Resumable signed streams: generated producers and Rust client resume** (cratestack#1019 refs, PR #1563) *(unreleased on main,
+  after 0.24.0)*. **Additive; breaking for `@stream(resumable)` implementors only.** The registry method takes
+  `resume: Option<ResumeFrom>` after `args` and the trait requires `<name>_cursor(&Item) -> Option<Vec<u8>>`;
+  `cratestack_axum::resume_cursors_for::<T>`; `cratestack-cose` `ChainVerifier::resume_checkpoint()`, `ResumeCheckpoint`,
+  `CoseEnvelope::resumed_chain_verifier`; Rust client (feature `cose`) `ResumeTracker`, `ResumeToken`, `with_resume_tracker`,
+  `resuming(token)`. A resumed chain keeps verifying; a forged checkpoint, another operation's and a non-resumable procedure are a
+  `400`. **Not done:** TypeScript and Dart sending the header. Owner: `cratestack-server`, with `cratestack-clients`,
+  `cratestack-rpc` and `cratestack-troubleshooting`.
 - **Rust client fetches and pins the server's COSE keys** (cratestack#1012 second slice, PR #1557) *(unreleased on main,
   after 0.24.0)*. **Additive** (feature `cose`). `fetch_pinned_server_keys`, `pin_server_keys`, `MAX_KEY_SET_BYTES` (16 KiB);
   trust is the pinned thumbprint, never the served set. No enrolment flow calls them; generated TypeScript and Dart do not
@@ -282,12 +296,17 @@ release is cut, move each item under its release heading.
 - **`update_many` / `delete_many`: set expressions, bounded batches, null-safe filters** (cratestack#1450, PR #1535)
   *(unreleased on main)*. **Additive** (one new `FilterOp` variant). `.set_expr(column, ValueExpr)`,
   `.order_by(..).limit(n)` (Postgres), `field.is_not_distinct_from(v)`, `.where_row_not_distinct_from(values)` (Postgres and
-  SQLite for the filter). The bounded subselect takes no row locks. Not done: `find_unique` row match, SQLite
-  `set_expr` / bound, array binds. Owner: `cratestack-data-integrity`, with `cratestack-troubleshooting`.
+  SQLite for the filter). The bounded subselect takes no row locks. Not done here: SQLite
+  `set_expr` / bound, array binds (the `find_unique` row match landed in PR #1564, below). Owner: `cratestack-data-integrity`, with `cratestack-troubleshooting`.
 - **`latest_per`, `distinct_on`, `where_latest`, `after_tuple` on `find_many()`** (cratestack#1447 first slice, PR #1537)
   *(unreleased on main, Postgres only)*. **Additive.** Policy and soft delete apply before the pick; `.run_in_tx(&mut tx)`.
-  Not done: the parent-joined `latest_child` form, `COLLATE "C"`, REST / RPC / clients, SQLite. Owner:
+  Not done: the parent-joined `latest_child` form, REST / RPC / clients, SQLite (`COLLATE "C"` landed in PR #1564, next entry). Owner:
   `cratestack-data-integrity`.
+- **Null-safe row match on `find_unique` / `find_many`, `COLLATE "C"` ordering, `relation_none` and partition-pruning Postgres tests**
+  (cratestack#1450, #1447 refs, PR #1564) *(unreleased on main, after 0.24.0)*. **Additive** (`OrderClause` gains a public
+  `collation` field: struct literals add `collation: None`). `where_row_not_distinct_from` on `find_unique` / `find_many`,
+  `find_unique` `where_` / `where_expr`, `OrderClause::collate(Collation::C)`. Server-side Rust builders only: REST, RPC and the
+  generated clients are unchanged by design. Not done: `latest_child`, `= ANY(array)` (#1448). Owner: `cratestack-data-integrity`.
 - **`@identity` and `@generated("<expr>")` columns** (cratestack#1448 first slice, PR #1538) *(unreleased on main)*. **Additive.** `GENERATED ALWAYS | BY DEFAULT AS IDENTITY` and `GENERATED ALWAYS AS (<expr>) STORED`;
   migrations (Postgres alters in place, `SET EXPRESSION` needs PG 17; SQLite stored columns only), introspection, inputs
   and every generated client leave the column out. `@identity` was an unknown attribute before. Not done: 16/32-bit
@@ -1650,9 +1669,9 @@ and 0.19.1:
   (issue #136).
 - The five `batch_*` ORM primitives — complete, and reachable from no generated
   route.
-- `@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556)*: parses, is listed in `RESUMABLE_STREAMS` and the
-  layer accepts `Cratestack-Resume` for it, but the generated `ProcedureRegistry` method never gives the producer its
-  `ResumeFrom` or collects `ResumeCursors`, and no client sends the header. Only a hand-written handler resumes.
+- `@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556; generated producers and Rust client resume,
+  cratestack#1563)*: the generated `ProcedureRegistry` gives the producer its `ResumeFrom` and a required `<name>_cursor`, and the
+  Rust client resumes. The TypeScript and Dart clients do not send `Cratestack-Resume`.
 - Multi-file schemas *(since 0.19.0)*, by design rather than by accident: an `import` may carry
   only `type`, `enum` and `mixin` (a `model` there is refused, M12); `import … as` / `show` /
   `hide` do not exist; the LSP refuses rename in a multi-file schema and answers references

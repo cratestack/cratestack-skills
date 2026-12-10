@@ -790,11 +790,20 @@ answer is `application/cbor-seq`. Source: `crates/cratestack-cose/src/chain.rs`,
 `crates/cratestack-axum/src/envelope_layer/tests/chain*.rs`.
 
 **Resuming a signed stream** *(unreleased on main, after 0.24.0, cratestack#1556, refs #1019, server and schema half)*.
-**Not usable from a generated service yet, and no client sends the header:** the generated `ProcedureRegistry` method of
-a `@stream(resumable)` procedure does not pass the producer its `ResumeFrom` or collect cursors into `ResumeCursors`, so
-only a hand-written handler can resume; the Rust client does not send `Cratestack-Resume` or restart a stream (TypeScript
-and Dart follow); `@stream(checkpoint: N)` is refused; unsigned streams cannot resume; MCP exempt. Do not tell a user
-that resuming works end to end. **Schema:** `@stream(resumable)` (closed argument set, see `cratestack-schema`); the
+*(Unreleased on main, after 0.24.0, cratestack#1563, refs #1019: generated producer plumbing and Rust client resume.)* The **Rust client
+resumes** (`cratestack-clients`, "Resuming a signed stream (Rust)"); **TypeScript and Dart do not send `Cratestack-Resume`**;
+`@stream(checkpoint: N)` is refused; unsigned streams cannot resume; MCP exempt. **Generated producer:** the
+`ProcedureRegistry` method of a `@stream(resumable)` procedure takes `resume: Option<cratestack::ResumeFrom>` after `args` (before
+`_authorized`), and the trait has a **required** `<name>_cursor(item: &Item) -> Option<Vec<u8>>` (no default, so a resumable
+procedure cannot silently be non-resumable). `resume` is `Some(ResumeFrom { seq, cursor })` on a resumed request: yield only the items
+after the one whose `<name>_cursor` gave that cursor (a keyset read); ignoring it restarts from the top and the client sees repeats.
+The generated dispatch (shared by REST and RPC) hands the layer `cratestack_axum::resume_cursors_for::<Item>(<name>_cursor)`, which
+decodes each sealed CBOR item back to `Item` and asks the function, so checkpoints carry cursors; an item that does not decode (a
+compact wire rewrite) has no cursor, so a checkpoint after it is not resumable. **Breaking for existing `@stream(resumable)`
+implementors only:** add the parameter and the cursor function. A bare `@stream` and every generated client signature are unchanged.
+A hand-written handler uses the extensions below. Source: `crates/cratestack-macros/src/procedure/registry_method.rs`,
+`axum/procedure/dispatch_tail.rs`, `crates/cratestack-axum/src/transport/resume_cursors.rs`; fixture
+`crates/cratestack-api/tests/cose_client_resume_support/mod.rs` (`ids_after`, `feed_cursor`). **Schema:** `@stream(resumable)` (closed argument set, see `cratestack-schema`); the
 server module gains `RESUMABLE_STREAMS`, passed by the generated `envelope_layer`, or
 `EnvelopeLayerBuilder::resumable_streams(table)` for a hand-built layer; `cratestack_core::{resumable_streams,
 is_resumable_stream}`; an op with no row is not resumable (fail closed). **Wire:** a checkpoint of a resumable stream is
@@ -817,7 +826,7 @@ request extensions (trusted) and a resumable handler puts `ResumeCursors::new(|i
 extensions; a handler that ignores `ResumeFrom` restarts from the top and the client sees repeats. A cursor over
 `MAX_CURSOR_LEN` (2048) is not noted. `StreamSealer::note_resume` and `ServerEnvelope::{open_resume,
 resumed_stream_sealer}` are defaulted. A verifier must accept the optional third payload element (Rust `ChainVerifier`
-does; TypeScript and Dart verify no chains yet). **Documented risks, say them:** a checkpoint has **no expiry**, and the
+does, and so does TypeScript through the shared verifier; Dart verifies no chains yet). **Documented risks, say them:** a checkpoint has **no expiry**, and the
 `Cratestack-Resume` header is **not in the signed binding** (`bound_headers` is fixed; a change is a binding version
 bump), so an on-path party can swap it for another checkpoint of the same principal, operation and query, or strip it:
 a denial the verifying client detects, not a forgery. Source: `crates/cratestack-cose/src/chain/resume.rs`,
@@ -929,7 +938,7 @@ Traps:
 4. **Streams cannot be sealed yet** (ADR 0006 P1; *unreleased on main, after 0.24.0*: chain mode signs a `@stream` answer for
    a request that asks, verified by the Rust and TypeScript clients, see "Signed streams, chain mode" above). A signed RPC subscription is
    a **sealed `406`** before its handler runs, in `Required` and `Optional` alike,
-   **unless the open asks for a chain** (`Accept` names `application/vnd.cratestack.cose-seq+cbor-seq`, *unreleased on main, cratestack#1561*)
+   **unless the open asks for a chain** (`Accept` names `application/vnd.cratestack.cose-seq+cbor-seq`, *unreleased on main, cratestack#1561; the Rust and, over RPC, TypeScript clients read it, #1562*)
    **or the schema marks it `@frames(unsigned)`** *(since
    0.20.4, cratestack#1378)*: then the open is verified like a unary call and the
    stream that answers is plain (`Cratestack-Frames: unsigned`), bounded by

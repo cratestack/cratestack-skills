@@ -387,9 +387,10 @@ the incremental guarantee is scoped to `application/cbor-seq`.
 
 `@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556, refs #1019)* is the one argument `@stream` takes: the
 producer promises it can restart from a cursor, so a **signed** chain-mode stream may be resumed with the
-`Cratestack-Resume` header. It changes nothing for an unsigned stream. The server half is built, but a generated
-procedure cannot yet receive its cursor and no client sends the header; the rules, refusals and risks are in
-`cratestack-server`, "Resuming a signed stream". `@stream(checkpoint: ..)` is refused.
+`Cratestack-Resume` header. It changes nothing for an unsigned stream. *(Unreleased on main, after 0.24.0, cratestack#1563, refs #1019.)* The generated
+`ProcedureRegistry` method takes `resume: Option<ResumeFrom>` (after `args`) and the trait requires a `<name>_cursor(&Item)`; the
+Rust client resumes with `ResumeTracker` / `resuming(token)`; TypeScript and Dart do not send the header yet. The rules, refusals
+and risks are in `cratestack-server`, "Resuming a signed stream"; the client in `cratestack-clients`. `@stream(checkpoint: ..)` is refused.
 
 REST serves the same `application/cbor-seq` for a list-returning procedure, and the generated REST clients read it
 incrementally: Rust `<procedure>_streamed`, TypeScript `<name>Stream` (needs the optional `@cratestack/cbor` peer) and
@@ -401,7 +402,8 @@ mode; the TypeScript client verifies through `streamLinks: [createSealedStreamLi
 REST `POST` asking for `application/cbor-seq`), releasing items only after the covering checkpoint verified; Dart does not verify and
 refuses a checkpoint (`cratestack-server`, "Signed streams, chain mode"; `cratestack-clients`, "Signed streams (Rust)" and
 "Signed streams (TypeScript)"). A plain TypeScript `stream()` is not sealed. A **signed subscription** is a chain too when the client asks
-for it with `Accept: application/vnd.cratestack.cose-seq+cbor-seq` (`references/subscriptions.md`).
+for it with `Accept: application/vnd.cratestack.cose-seq+cbor-seq` (`references/subscriptions.md`); the Rust client and, over RPC, the
+TypeScript client *(cratestack#1562)* read an unmarked one that way, Dart does not.
 
 *(unreleased on main, cratestack#1525)* The generated Rust **REST** client reads a list procedure through
 `<procedure>_streamed` (`ClientStream<Item>`); the RPC client's `call_streaming` is unchanged. See
