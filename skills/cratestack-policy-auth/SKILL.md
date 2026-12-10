@@ -298,8 +298,9 @@ Err(AuthRefusal::unauthenticated("attestation expired")
 ```
 
 - The code stays `UNAUTHORIZED` / `FORBIDDEN` (RPC `unauthenticated` / `permission_denied`).
-- `with_member` adds a top-level envelope member. The names `code`, `message` and `details` are
-  silently ignored (`RESERVED_ENVELOPE_MEMBERS`).
+- `with_member` adds a top-level envelope member. The names `code`, `message` and `details`
+  (`RESERVED_ENVELOPE_MEMBERS`) and `domainError` are silently ignored, so a refusal cannot
+  forge a domain error.
 - `with_details` sets `details`.
 - `with_challenge` adds a `WWW-Authenticate` header; a value that is not printable ASCII is
   ignored.
