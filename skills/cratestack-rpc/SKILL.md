@@ -132,6 +132,27 @@ level; it does not make the batch atomic.
 | `Idempotency-Key` header | Rejected with **400** — the per-frame `idem` field is the intended mechanism |
 | Parallelism | Sequential today; the design permits fan-out |
 
+### Streamed batch upload — `Content-Type: application/cbor-seq` *(unreleased on main, cratestack#1000)*
+
+`POST /rpc/batch` also takes a CBOR sequence, one `RpcRequest` per item (no outer array), read and
+dispatched **as it arrives**; the answer is `application/cbor-seq`, one `RpcResponseFrame` per item in
+request order, written as each completes. The array bodies (JSON, CBOR) are unchanged. The contract is
+ADR 0005's "cbor-seq batch upload" amendment; the server is `rpc/batch_seq*` in `cratestack-axum`.
+
+- **Partial failure** is per frame (an `error` frame). A failure of the **stream** (malformed or truncated
+  body, an item that is not an `RpcRequest`, a 1001st item, a body past the router's body limit) ends
+  the response with the in-band `Tag(48900, RpcErrorBody)` item; frames answered before it stand, none
+  after it ran. The status is already `200`, so a response with no terminal item that stops mid-item is truncated.
+- **Limits differ from the array form:** the 1001st item is refused *after* 1000 frames ran (the array form
+  refuses the whole array before running any), and the router's `body_limit_bytes` (2 MiB default) bounds
+  the whole stream: raise it for large offline queues.
+- **Auth is once, before the body, against an empty body**: a body-hash-bound `AuthProvider` cannot verify a streamed
+  upload. The `Idempotency-Key` header is still refused, and the `idem` field is still never read (above).
+- **Clients** (all need CBOR): Rust `RpcClient::batch_cbor_seq` / `batch_cbor_seq_streaming`, TypeScript
+  `runtime.batchSeq(requests)` (`AsyncIterable`), Dart `adapter.batchSeq(requests)` (`Stream`) on the HTTP
+  adapter. The body is built from the frames passed and sent as one request body; the answers are yielded incrementally.
+  Not done: a streaming *request* body (frames generated while uploading), the Flutter FFI runtime, `@cratestack/link-batch`.
+
 **Known gap worth knowing:** the per-frame `idem` field is decoded and then never
 read by the batch handler. The header is rejected in its favour, but nothing
 consumes it. Do not rely on per-frame idempotency until that changes.

@@ -481,7 +481,9 @@ CBOR. Mount `CodecSet::new(CborCodec, JsonCodec)`, or construct the client with
 The operator detail says `failed to decode CBOR body: N bytes left unconsumed after the value`:
 the body has bytes after its first CBOR item. A client that sends a `subarray` of a larger
 pooled buffer, or two items back to back, does this. Send exactly one item per body. There is
-no request form for several items: `application/cbor-seq` is a response format. Before this
+no request form for several items except `POST /rpc/batch`, which also takes
+`Content-Type: application/cbor-seq` *(unreleased on main, cratestack#1000)*; every other route's
+`application/cbor-seq` is a response format. Before this
 change those trailing bytes were ignored, so a body that worked on an older release can now fail.
 
 **`DefaultBodyLimit` re-layered on the router does nothing** — in *either*
