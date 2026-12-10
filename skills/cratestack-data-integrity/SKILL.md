@@ -30,8 +30,8 @@ soft delete, pagination, size bounds, trusted proxy, computed fields.
 complete — per-item expected version, per-item policy, savepoint isolation, a
 designed response envelope — and are referenced **nowhere** in the codegen. They
 are callable only from hand-written Rust inside a procedure. The only batch
-*endpoint* that exists is `POST /rpc/batch`. Composite `@@id([...])` similarly
-parses and emits correct DDL, then is rejected by every entry macro.
+*endpoint* that exists is `POST /rpc/batch`. Composite `@@id([...])` parses, emits correct DDL, and *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)* has typed Postgres builders under
+`include_server_schema!(.., db = Postgres)`; no REST/RPC route serves it, and every other entry macro rejects it.
 
 **Validated and then discarded.** `@@retain(days: N)` lands on the descriptor and
 **nothing ever reads it** — there is no GC job. `@isolation("serializable")` was
@@ -999,11 +999,11 @@ authoring rules. Runtime facts that matter here:
 exclusive with any field-level `@id`, and rejects `@readonly`, `@server_only`,
 `@version` and `@computed` members.
 
-**It then fails at macro expansion** with a clear error pointing at issue #136 —
-all three entry macros reject it. What works today is the migration half: the
-DDL emitters already collect every flagged column into one
-`PRIMARY KEY (a, b)` clause, so you can adopt it for real composite constraints
-while the rest catches up.
+**Where it compiles** *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*: `include_server_schema!(.., db = Postgres)` only, with a generated `<Model>Key` and typed
+builders (see `cratestack-server`, "Composite primary keys"). `db = None`, `include_embedded_schema!`,
+`include_client_schema!` and the CLI generators still reject it with a message pointing at issue #1449; through 0.24.0
+all of them did. A composite model has no REST routes, RPC ops or client methods. The DDL emitters collect every
+flagged column into one `PRIMARY KEY (a, b)` clause on both backends.
 
 Do not confuse this with composite **conflict targets** for upsert, which work
 today on both backends.

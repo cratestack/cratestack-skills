@@ -299,9 +299,11 @@ existed. Use model-level `@@allow("read", …)`, or `@readonly` / `@server_only`
 argument on `@@unique` / `@@index` is *since 0.8.14*. The docs site
 shows `using: "gist"` with quotes — that is wrong and will be rejected.
 
-**`@@id([...])` parses and then fails at macro expansion.** `cratestack check`
-validates composite primary keys, and all three entry macros reject them
-outright. Treat composite PKs as not yet usable, whatever `check` says.
+**`@@id([...])` compiles under `include_server_schema!(.., db = Postgres)` only** *(unreleased on main, after 0.24.0, cratestack#1565, refs #1449)*. There it
+gets a generated `<Model>Key` and typed `find_unique` / `create` / `update` / `delete` / `upsert` builders, and **no**
+REST routes, RPC ops or generated client methods. `db = None`, `include_embedded_schema!`, `include_client_schema!` and
+the CLI generators still reject it. Through 0.24.0 every entry macro rejected it. Details: `cratestack-server`
+("Composite primary keys").
 
 ## Storage names: `@@map` and `@map` *(since 0.20.1, cratestack#1375)*
 
