@@ -775,7 +775,7 @@ db.item().delete_many().where_(..).order_by(item::id().asc()).limit(500).run(&ct
 - **Null-safe equality (Postgres and SQLite):** `field.is_not_distinct_from(v)` (`IS NOT DISTINCT FROM`, SQLite `IS`),
   `FilterOp::IsNotDistinctFrom`, `FilterExpr::row_not_distinct_from(sql_values)` and
   `.where_row_not_distinct_from(values)` on the bulk builders. `field.eq(SqlValue::NullString)` matches nothing;
-  `is_not_distinct_from(SqlValue::NullString)` matches NULLs. Not on `find_unique`.
+  `is_not_distinct_from(SqlValue::NullString)` matches NULLs. On the read builders too, see the next section.
 - **Not there:** `set_expr` / `.order_by` / `.limit` on the SQLite delegates, `col = ANY($1)` with array binds, and any
   REST, RPC or client form (rest of #1450).
 
@@ -806,7 +806,38 @@ db.shape_transition().bind(ctx).find_many()
   `.order_by(..)`. Column/value count mismatch or a `NULL` value is `Validation`.
 - A `.lock(..)` / `.for_update()` before the switch is refused (`BadRequest`) when built or run.
 - Already there, not new: anti-join is `FilterExpr::relation_none(..)`; `= ANY(array)` is `FieldRef::in_(..)`.
-- **Not there:** the parent-joined `latest_child(..)` form, `COLLATE "C"`, REST / RPC / clients, SQLite (rest of #1447).
+- **Not there:** the parent-joined `latest_child(..)` form, REST / RPC / clients, SQLite (rest of #1447).
+- *(Unreleased on main, after 0.24.0, cratestack#1564, refs #1450, #1447.)* Postgres tests now cover `relation_none` applying the related model's read scope
+  and soft delete (`crates/cratestack-pg/tests/relation_none_scope.rs`) and `entry_id` bounds pruning partitions in `latest_per` /
+  `where_latest`, checked with `EXPLAIN` (`partition_pruning.rs`). The behaviour was already there.
+
+### Null-safe row match on `find_unique` / `find_many`, and `COLLATE "C"` ordering *(unreleased on main, after 0.24.0, cratestack#1564, refs #1450, #1447)*
+
+Server-side Rust builders only (`cratestack-sqlx`, re-exported by `cratestack-pg`): **nothing here is a request parameter or a
+generated-client call**, so REST, RPC and every generated client are unchanged, and no wire `orderBy` can carry a collation.
+Test `crates/cratestack-pg/tests/read_row_match.rs`:
+
+```rust
+db.row_match().bind(ctx).find_unique(1)
+    .where_row_not_distinct_from(values)          // Vec<SqlColumnValue>; a NULL value matches a NULL column
+    .run().await?;                                // None when the row exists but differs
+db.row_match().bind(ctx).find_many()
+    .order_by(row_match::label().asc().collate(Collation::C))   // ORDER BY label COLLATE "C" ASC
+    .run().await?;
+```
+
+- **`where_row_not_distinct_from(values)`** on `find_unique` and `find_many` (and the `.bind(ctx)` forms): the whole-row null-safe match
+  `update_many` / `delete_many` have. **`find_unique` also gets `.where_(filter)` and `.where_expr(filter_expr)`**, `AND`ed with the
+  primary key; a row with the id that fails them reads as `None`. The **read policy and soft-delete scope still apply** (the filters
+  are `AND`ed with them: an exact match never bypasses the policy) and the filters carry through `.select(..)`. The projected
+  `find_many` has no such method: use `.where_expr(FilterExpr::row_not_distinct_from(..))`. The embedded SQLite delegates have
+  `.where_expr(..)` and no `where_row_not_distinct_from` method.
+- **`OrderClause::collate(Collation::C)`** renders `col COLLATE "C" ASC` on Postgres and `COLLATE BINARY` on the embedded SQLite
+  backend (same byte order); it applies to column and relation-scalar sort keys, and a distance sort key ignores it. `Collation` is a
+  **closed enum** (one variant), so no collation name is ever caller text. `OrderClause` gained a public `collation: Option<Collation>`
+  field: a struct-literal construction must add `collation: None` (`FieldRef::asc` / `desc` and `OrderClause::column` do it).
+  The test skips its comparison against the column's own collation when the database lacks the ICU collation `und-x-icu`.
+- Not done: `latest_child(..)` and the `= ANY(array)` bullet of #1450 (needs array columns, #1448).
 
 ## Trusted proxy and client IP
 

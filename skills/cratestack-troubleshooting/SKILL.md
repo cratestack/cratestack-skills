@@ -694,13 +694,16 @@ message, "not a resumable checkpoint this server issued to you for this request"
 malformed or repeated header, a forged or tampered checkpoint, another principal's, another operation, parameters, query or
 contract, a terminal checkpoint, one with no cursor, a Mac0 envelope, or a signer without `own_verify_key`
 (`ServiceKeySigner`). Resume from the last **intermediate** checkpoint of the **same** principal and request; if it is
-refused, restart the stream. Resuming that works but repeats items: the handler ignores `ResumeFrom`. A generated
-`@stream(resumable)` procedure cannot get its cursor yet (see `cratestack-server`).
+refused, restart the stream. Resuming that works but repeats items: the handler ignores `ResumeFrom` (a generated procedure's `resume`
+parameter, *unreleased on main, after 0.24.0, cratestack#1563, refs #1019*; yield only the items after `resume.cursor`). A forged checkpoint, one of another
+operation and the header on a non-resumable procedure are exactly these `400`s through the Rust client's `resuming(token)` too (no item
+is yielded). A **compile error** on a `@stream(resumable)` procedure after upgrading means the `resume: Option<ResumeFrom>` parameter or
+the required `<name>_cursor(&Item) -> Option<Vec<u8>>` function is missing (see `cratestack-server`).
 
 **A signed open of an unmarked subscription is a sealed `406`, unless it asks for a chain** *(unreleased on main, after 0.24.0,
 cratestack#1561, refs #1020)*. Send `Accept: application/vnd.cratestack.cose-seq+cbor-seq` with a Sign1 envelope and the
 subscription is served as a signed chain, marked or not. The Rust client does this on its own for an unmarked subscription under `Auto` /
-`CborSeq`; TypeScript and Dart do not yet. A Mac0 envelope still gets the `406`. Rust chain subscription errors: `StreamIncomplete`
+`CborSeq`, and so does the TypeScript client over RPC *(cratestack#1562)* when its sealer has `chainFetchFor`; Dart does not yet. A Mac0 envelope still gets the `406`. Rust chain subscription errors: `StreamIncomplete`
 (cut before the terminal checkpoint, even right after `end`), `Unverified` (a tampered, dropped, reordered or injected frame),
 `Unsigned` (plain `application/cbor-seq` came back).
 
@@ -741,7 +744,7 @@ cratestack#1378)*. A client that holds an envelope opens only a subscription mar
 Rust: `EnvelopeError::StreamsUnsupported` (`envelope_streams_unsupported`) for an unmarked subscription
 (a model feed is never marked), a `WebSocket` / `WebTransport` pin, a REST route on `wasm32`, or (through 0.24.0; *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)* now only with a Mac0 envelope or a
 non-CBOR codec) a `*_streamed` / `@stream` call. TypeScript: a `CratestackSubscriptionError` with code
-`streams_unsupported` for an unmarked subscription (the Rust client reads one as a chain since cratestack#1561; TypeScript does not yet) or a `"websocket"` / `"webtransport"` pin when
+`streams_unsupported` for an unmarked subscription through 0.24.0 (the Rust client reads one as a chain since cratestack#1561, TypeScript over RPC since cratestack#1562, both unreleased on main; it stays `streams_unsupported` on `"sse"` or with a sealer that has no `chainFetchFor`), or a `"websocket"` / `"webtransport"` pin when
 `subscriptions.seal` is set. Dart: a `CratestackSubscriptionException` with code `streams_unsupported`, but only when
 `CratestackSubscriptionOptions(sealsSubscriptions: true)` is set (the same cases, thrown before anything is connected
 or sent). Fix: mark the subscription `@frames(unsigned)` (and use `SubscriptionTransport::Sse`
@@ -772,7 +775,7 @@ for the same setup, so do not retry them.
 
 **TypeScript `CoseFailure` `misuse` opening a subscription signed** *(since 0.20.4)*:
 `createSealedSubscriptions` is RPC only. A REST route cannot be opened sealed from `fetch` (a `GET` with a body,
-cratestack#1407); use `transport rpc`, or a Rust client on a native target. `createSealedFetch` also refuses
+cratestack#1407); use `transport rpc`, or a Rust client on a native target (a REST subscription chain is `misuse` from TypeScript too). `createSealedFetch` also refuses
 (`misuse`, before any `fetch`) a call whose `Accept` names `text/event-stream`; one that asks for `application/cbor-seq` is sealed as a
 chain stream since cratestack#1559 (it was a `misuse` through 0.24.0). `SealRequired` there means the op has
 no `OP_CONTRACTS` entry or `cose` declined it: a subscription is never opened in plain.
