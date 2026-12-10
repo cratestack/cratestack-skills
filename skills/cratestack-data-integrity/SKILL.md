@@ -649,7 +649,7 @@ value per transaction; can precede a commit the transaction waited for, so do no
 transaction). Read the clock after taking row locks if the stamp must order after the writers that held them. A clock
 value inside `SET` / `WHERE` (`Expr::now()`) is **not** implemented.
 
-### Grouped aggregates *(unreleased on main, cratestack#1529, refs #1446; Postgres, server-side Rust only)*
+### Grouped aggregates *(unreleased on main, cratestack#1529 and #1539, refs #1446; Postgres and `cratestack-rusqlite`, server-side Rust only)*
 
 `aggregate()` alone is one scalar per round trip. `aggregate().group_by([..]).select([..])` returns one typed row per
 group (source `crates/cratestack-sqlx/src/query/read/aggregate_group.rs`, `aggregate_expr.rs`, `wide_int.rs`; test
@@ -673,9 +673,35 @@ exported from `cratestack`, so `SUM(bigint)` above `i64::MAX` is exact). The bui
 `.where_any`, `.where_optional` and `.preview_scoped_sql()`; the unscoped form takes `&ctx` at the end
 (`.run::<T>(&ctx)`, `.run_in_tx::<T>(&mut tx, &ctx)`). The read policy and soft-delete scope apply before grouping;
 `run_in_tx` shares the caller's snapshot; rows are ordered by the group columns; `.group_by([])` is one row for the whole
-table. An empty `.select` or a duplicate output name is a `Validation` error. **Not there:** `HAVING`, grouping by an
-expression, schema-declared row types, SQLite, REST, RPC and every generated client (the rest of #1446 is open); column
+table. An empty `.select` or a duplicate output name is a `Validation` error. **Not there:** grouping by an
+expression, schema-declared row types, REST, RPC and every generated client (the rest of #1446 is open); column
 names are pushed unquoted like the other aggregates.
+
+**`HAVING`** *(unreleased on main, cratestack#1539)*. `.having(cond)` keeps the groups satisfying `cond`, built from
+the same `agg::*` expressions as the select list and compared with `.eq / .ne / .lt / .lte / .gt / .gte`
+(source `crates/cratestack-sqlx/src/query/read/aggregate_having.rs`; test `crates/cratestack-pg/tests/grouped_aggregates.rs`,
+verbatim shapes):
+
+```rust
+use cratestack::{HavingExpr, agg};
+grouped().select([agg::count_all()]).having(agg::count_all().gt(1)).run().await?;
+grouped().select([agg::count_all()]).having(agg::count_all().gte(1))
+    .having(agg::sum(job::amount()).gt(i64::MAX)).run().await?;       // repeated .having ANDs
+grouped().select([agg::count_all()])
+    .having(HavingExpr::any([agg::count_all().gt(1), agg::min(job::dueAt()).eq(30)])).run().await?;
+agg::count_all().filter(job::dueAt().lt(20)).eq(1)                    // FILTER carries over
+```
+
+`HavingExpr::all([..])` is AND, `HavingExpr::any([..])` is OR. The compared value is **always a bind parameter**. `HAVING`
+runs after the read policy and the soft-delete scope, so a group is judged only on rows the caller may read. The
+aggregate in a condition need not be selected, and it works with `.group_by([])`.
+
+**On SQLite** *(unreleased on main, cratestack#1539)*: `cratestack-rusqlite` has the same builder (`agg`, `HavingExpr`,
+`.filter`, `.alias`, `.having`; source `crates/cratestack-rusqlite/src/delegate/aggregate_group.rs`, `aggregate_expr.rs`;
+test `crates/cratestack-rusqlite/tests/grouped_aggregates.rs`). It is **synchronous**, `group_by` takes column names
+(`.group_by(["kind"])`), `agg::sum("amount")` takes a name or a `FieldRef`, and the rows decode through
+`FromRusqliteRow`: `.run::<T>()?` or `.run_in_tx::<T>(&conn)?` on the caller's connection. There is no read policy in
+the embedded layer (only the soft-delete scope applies), and no `.as_text()` / `WideInt` (sums are `i64` or `f64`).
 
 ### Transaction options, savepoints, retry and `set_local` *(unreleased on main, cratestack#1534 and #1533, Postgres only)*
 
