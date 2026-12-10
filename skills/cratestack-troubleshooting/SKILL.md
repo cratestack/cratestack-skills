@@ -697,7 +697,7 @@ contract, a terminal checkpoint, one with no cursor, a Mac0 envelope, or a signe
 refused, restart the stream. Resuming that works but repeats items: the handler ignores `ResumeFrom` (a generated procedure's `resume`
 parameter, *unreleased on main, after 0.24.0, cratestack#1563, refs #1019*; yield only the items after `resume.cursor`). A forged checkpoint, one of another
 operation and the header on a non-resumable procedure are exactly these `400`s through the Rust client's `resuming(token)` too (no item
-is yielded). A **compile error** on a `@stream(resumable)` procedure after upgrading means the `resume: Option<ResumeFrom>` parameter or
+is yielded; from TypeScript, *unreleased on main, after 0.24.0, cratestack#1567*, a `resume.from` continuation that is not the one asked for ends the stream with `CoseFailure` `rejected`, and `from` on a call that asks for no signed stream is `misuse`). A **compile error** on a `@stream(resumable)` procedure after upgrading means the `resume: Option<ResumeFrom>` parameter or
 the required `<name>_cursor(&Item) -> Option<Vec<u8>>` function is missing (see `cratestack-server`).
 
 **A signed open of an unmarked subscription is a sealed `406`, unless it asks for a chain** *(unreleased on main, after 0.24.0,
@@ -736,7 +736,7 @@ pinned nothing (fill it with `pin_of(&key)` for every signing key). `InvalidResp
 `application/cose-key-set`, or exceeded `MAX_KEY_SET_BYTES` (16 KiB), or hit a redirect (none is followed): mount
 `cose_keys_router` outside the envelope layer at the base URL you pass. `Codec`: a malformed pin, a key set that does not
 decode, or no published key whose thumbprint was pinned (the client was handed the wrong set, or the server rotated without the
-old pin). TypeScript: `pinnedServerKeys(keyset, pins)` follows the same rule and throws `CoseFailure` `misuse` for a malformed set or pin or none pinned. A response signed by a published key that is not pinned is `EnvelopeError::Unverified` by design: the pin is the
+old pin). TypeScript: `pinnedServerKeys(keyset, pins)` follows the same rule and throws `CoseFailure` `misuse` for a malformed set or pin or none pinned; `fetchPinnedServerKeys` / `pinServerKeys` *(unreleased on main, after 0.24.0, cratestack#1568)* throw `ServerKeysError` with `.code`: `bad-input` (no pins), `invalid-response` (non-2xx, a `Content-Type` other than `application/cose-key-set`, a redirect, or over 16 KiB; nothing pinned) or `codec` (a malformed pin, a bad or tampered set, none pinned). A response signed by a published key that is not pinned is `EnvelopeError::Unverified` by design: the pin is the
 trust anchor, never the served set. Re-pin after a rotation that added a key the device never pinned.
 
 **A generated client refuses a subscription locally, sending nothing** *(since 0.20.4,
@@ -930,7 +930,7 @@ Source: `packages/cratestack-cbor/src/sealed.ts`, `packages/cratestack-ts-types/
 | A first call after a `415` goes out named | Intended: a `415` to a compact request switches that op back to named for later calls, sealed or not; the refused call is not retried |
 | Streaming (`stream()`) call is unsigned | A plain `stream()` is not sealed: add `streamLinks: [createSealedStreamLink({ cose, contracts: OP_CONTRACTS })]` *(unreleased on main, after 0.24.0, cratestack#1559, refs #1010)* with a Sign1 client (Mac0 is `misuse`) |
 | `CoseFailure` `rejected` ending a signed `stream()` body, or `createSealedFetch` on a `cbor-seq` `POST` *(cratestack#1559)* | The chain did not verify (a tampered, dropped, reordered, injected or spliced item, a checkpoint of another response, data after the terminal checkpoint, an unsigned `Tag(48900)`), the body was cut before its terminal checkpoint, more than 16 MiB came without a checkpoint, or an `ok` answer was not the signed stream (a proxy stripped the signing). Items since the last checkpoint were never delivered. Look for a hop that rewrites the body |
-| `pinnedServerKeys` throws `CoseFailure` `misuse` *(cratestack#1559)* | A malformed key set or pin, or none of the published keys is pinned (the wrong set, or a rotation the device never pinned). It does not fetch; check what you passed |
+| `pinnedServerKeys` throws `CoseFailure` `misuse` *(cratestack#1559)* | A malformed key set or pin, or none of the published keys is pinned (the wrong set, or a rotation the device never pinned). It does not fetch (`fetchPinnedServerKeys` does, and throws `ServerKeysError` instead); check what you passed |
 | Rust signed stream ends `EnvelopeError::StreamIncomplete` (`envelope_stream_incomplete`) *(unreleased on main, after 0.24.0, cratestack#1553, refs #1009)* | The body ended without its terminal checkpoint or inside an item: cut short by a proxy or a failed signing. Never a short success; with `Optimistic`, undo the items since the last checkpoint. Retry the call |
 | Rust signed stream ends `EnvelopeError::Unverified` | A tampered, dropped, reordered or injected item, a checkpoint of another response or key, or bytes after the terminal checkpoint. Not retryable as is: look for a hop that rewrites the body |
 

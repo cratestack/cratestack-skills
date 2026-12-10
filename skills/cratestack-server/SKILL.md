@@ -747,8 +747,8 @@ it is the same coarse, unsigned `401` as any other failure. Not on 0.15.3 or ear
 `crates/cratestack-cose/src/keys/registry_resolver.rs`.
 
 **Publishing the server's keys and pinning them** *(unreleased on main, after 0.24.0, cratestack#1541, refs #1012)*.
-**The generated clients do not fetch the key set or store the pins yet** (#1012 is open); today both halves exist and
-you join them in your own code. Server: `cratestack_axum::cose_keys::cose_keys_router(&[CoseVerifyKey]) ->
+**The generated clients do not store the pins yet** (#1012 is open); the Rust client and TypeScript can fetch the key set and pin it
+(Dart cannot yet), and you join the pieces in your own code. Server: `cratestack_axum::cose_keys::cose_keys_router(&[CoseVerifyKey]) ->
 Result<Router, CratestackError>` (feature `cose`) serves a COSE_KeySet at `/.well-known/cratestack/cose-keys`
 (`application/cose-key-set`, `Cache-Control: public, max-age=300`); merge it next to `jwks_router`, outside the
 envelope layer. It takes verification keys only and refuses an HMAC key, an empty set and more than 32 keys
@@ -760,7 +760,7 @@ fills it. Client side: `parse_pins(&pins)?` then `PinnedVerifierResolver::from_k
 `::new(decode_cose_keyset(&bytes)?, &pins)`), a `CoseVerifierResolver` that resolves only published keys whose full
 thumbprint was pinned; a published but unpinned key is unknown, and none pinned is a `Validation` error.
 `decode_cose_keyset` refuses a `d` parameter, a forged `kid`, a mismatched `alg`, off-curve points and trailing bytes.
-Rotation: pin old and new together, the `kid` selects. **Rust client helpers** *(unreleased on main, after 0.24.0, cratestack#1557, refs #1012)*: see `cratestack-clients`, "Fetching and pinning the server's keys (Rust)". The rule is the same on both sides: a key is trusted because its thumbprint was pinned, never because the server served it. Source: `crates/cratestack-axum/src/cose_keys.rs`,
+Rotation: pin old and new together, the `kid` selects. **Rust client helpers** *(unreleased on main, after 0.24.0, cratestack#1557, refs #1012)*: see `cratestack-clients`, "Fetching and pinning the server's keys (Rust)"; TypeScript has `fetchPinnedServerKeys` (cratestack#1568, same section, "(TypeScript)"). The rule is the same on both sides: a key is trusted because its thumbprint was pinned, never because the server served it. Source: `crates/cratestack-axum/src/cose_keys.rs`,
 `crates/cratestack-cose/src/keyset/`; tests `crates/cratestack-cose/tests/keyset.rs`,
 `crates/cratestack-axum/src/cose_keys_tests.rs`.
 
@@ -824,7 +824,7 @@ answer is `application/cbor-seq`. Source: `crates/cratestack-cose/src/chain.rs`,
 
 **Resuming a signed stream** *(unreleased on main, after 0.24.0, cratestack#1556, refs #1019, server and schema half)*.
 *(Unreleased on main, after 0.24.0, cratestack#1563, refs #1019: generated producer plumbing and Rust client resume.)* The **Rust client
-resumes** (`cratestack-clients`, "Resuming a signed stream (Rust)"); **TypeScript and Dart do not send `Cratestack-Resume`**;
+resumes** (`cratestack-clients`, "Resuming a signed stream (Rust)"); **TypeScript resumes too** (`cratestack-clients`, "Resuming a signed stream (TypeScript)", cratestack#1567); **Dart does not send `Cratestack-Resume`**;
 `@stream(checkpoint: N)` is refused; unsigned streams cannot resume; MCP exempt. **Generated producer:** the
 `ProcedureRegistry` method of a `@stream(resumable)` procedure takes `resume: Option<cratestack::ResumeFrom>` after `args` (before
 `_authorized`), and the trait has a **required** `<name>_cursor(item: &Item) -> Option<Vec<u8>>` (no default, so a resumable

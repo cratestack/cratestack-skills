@@ -283,8 +283,19 @@ release is cut, move each item under its release heading.
 - **Rust client fetches and pins the server's COSE keys** (cratestack#1012 second slice, PR #1557) *(unreleased on main,
   after 0.24.0)*. **Additive** (feature `cose`). `fetch_pinned_server_keys`, `pin_server_keys`, `MAX_KEY_SET_BYTES` (16 KiB);
   trust is the pinned thumbprint, never the served set. No enrolment flow calls them; generated TypeScript and Dart do not
-  fetch or pin yet (#1012 open); TypeScript has `pinnedServerKeys` since #1559. Shared kid vectors asserted in Rust, TypeScript and Dart. Owner: `cratestack-clients`, with
+  fetch or pin yet (#1012 open); TypeScript has `pinnedServerKeys` since #1559 and `fetchPinnedServerKeys` since #1568. Shared kid vectors asserted in Rust, TypeScript and Dart. Owner: `cratestack-clients`, with
   `cratestack-server` and `cratestack-troubleshooting`.
+- **Resumable signed streams: the TypeScript client resumes** (cratestack#1019 refs, PR #1567) *(unreleased on main, after 0.24.0)*.
+  **Additive.** `@cratestack/cbor/cose`: `ResumeTracker`, `ResumeToken`, `RESUME_HEADER`, and `resume: { tracker?, from? }` on
+  `createSealedStreamLink`, `createSealedFetch` and `sealedFetch`; napi/wasm `CoseStreamOpener.resumeCheckpoint` and the optional
+  `resume` argument of `openStream`; `CoseResumeCheckpoint` in `@cratestack/ts-types`; a `resume` section in `chain.json`.
+  `createSealedSubscriptions` is not wired; Dart still does not resume. Owner: `cratestack-clients`, with `cratestack-server` and
+  `cratestack-troubleshooting`.
+- **TypeScript fetches and pins the server's COSE keys** (cratestack#1012 refs, PR #1568) *(unreleased on main, after 0.24.0)*.
+  **Additive.** `fetchPinnedServerKeys(baseUrl, pins, { fetch?, init? })`, `pinServerKeys(keyset, pins)`, `ServerKeysError`
+  (`bad-input` / `invalid-response` / `codec`), `COSE_KEYS_WELL_KNOWN_PATH`, `COSE_KEY_SET_MEDIA_TYPE`, `MAX_KEY_SET_BYTES` from
+  `@cratestack/cbor/cose` (Node and browser); the Rust client's rules (no redirect, 16 KiB cap, only pinned keys). Dart fetch-and-pin
+  and storing the pins are open (#1012). Owner: `cratestack-clients`, with `cratestack-troubleshooting`.
 - **`insert_if_absent`: targetless and expression-index conflict targets, INSERT-only forms** (cratestack#1443, PR #1532)
   *(unreleased on main)*. **Additive.** `ConflictTarget::any()` (`ON CONFLICT DO NOTHING`) and
   `ConflictTarget::expression(&[..])` (Postgres and `cratestack-rusqlite`), `ConflictTarget` is now `#[non_exhaustive]`;
@@ -1680,7 +1691,7 @@ and 0.19.1:
   route.
 - `@stream(resumable)` *(unreleased on main, after 0.24.0, cratestack#1556; generated producers and Rust client resume,
   cratestack#1563)*: the generated `ProcedureRegistry` gives the producer its `ResumeFrom` and a required `<name>_cursor`, and the
-  Rust client resumes. The TypeScript and Dart clients do not send `Cratestack-Resume`.
+  Rust client resumes, and so does TypeScript *(cratestack#1567)*, except through `createSealedSubscriptions`. The Dart client does not send `Cratestack-Resume`.
 - Multi-file schemas *(since 0.19.0)*, by design rather than by accident: an `import` may carry
   only `type`, `enum` and `mixin` (a `model` there is refused, M12); `import … as` / `show` /
   `hide` do not exist; the LSP refuses rename in a multi-file schema and answers references
