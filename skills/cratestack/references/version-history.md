@@ -176,6 +176,20 @@ release is cut, move each item under its release heading.
   plain `SELECT` on conflict (read policy and soft-delete apply), so `INSERT` + `SELECT` privileges suffice where
   `.upsert(..).do_nothing()` needs `UPDATE`. Server-side Rust API only. Owner: `cratestack-data-integrity`, with
   `cratestack-troubleshooting`.
+- **Row-locking reads and the database clock** (cratestack#1418, PR #1530) *(unreleased on main, Postgres only)*.
+  `.lock(Lock::{Update, NoKeyUpdate, Share, KeyShare})`, `.nowait()`, `.skip_locked()` on `find_unique` / `find_many`;
+  `tx.now()`, `tx.transaction_now()`, `db.now()`. **Behaviour change:** `.for_update().run(ctx)` on the bare pool, which
+  used to run unlocked, now returns `CratestackError::BadRequest` (so does `.nowait()` / `.skip_locked()` without a lock);
+  run a locked read with `run_in_tx` inside `db.transaction(..)`. `.lock(..)` does not exist on `cratestack-rusqlite`.
+  Server-side Rust API only. Owner: `cratestack-data-integrity`, with `cratestack-troubleshooting`.
+- **`claim()`: bounded batch claim in one `SKIP LOCKED` statement** (cratestack#1441, PR #1531) *(unreleased on main,
+  Postgres only)*. **Additive.** `db.<model>().claim()` (plain and `.bind(ctx)`): `.where_*`, `.order_by`, `.limit(n >= 1)`
+  (required), `.set(input)`, `.preview_sql()`, `.run`, `.run_in_tx`; returns `Vec<M>`. `limit_per` (per-group limit) is not
+  done. Owner: `cratestack-data-integrity`, with `cratestack-troubleshooting`.
+- **Grouped aggregates** (cratestack#1446 first slice, PR #1529) *(unreleased on main, Postgres only)*. **Additive.**
+  `aggregate().group_by([..]).select([..])` with `agg::{count_all, count, sum, avg, min, max}`, `.filter`, `.alias`,
+  `.as_text()`, `WideInt`; `.run::<T>()` / `.run_in_tx::<T>(..)` into a `sqlx::FromRow` type. No `HAVING`, no REST / RPC /
+  client / SQLite. Owner: `cratestack-data-integrity`.
 - **`SubscribeStreamCap`: per-principal cap on concurrent HTTP subscription streams** (cratestack#1424, PR #1520)
   *(unreleased on main)*. **Additive, off by default.** `router.layer(axum::Extension(SubscribeStreamCap::new(n)))`; over the
   cap is `resource_exhausted` (429) before any frame, on SSE and cbor-seq, counted per binding (not added to WebSocket or

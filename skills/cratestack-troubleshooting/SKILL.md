@@ -326,6 +326,13 @@ file; do not edit the table to make it pass. The `migrate baseline` row (`_basel
 advisory locks (or an advisory lock and a row lock) in different orders, or one holder never ended. Take locks before the
 first write in one global order, use `try_advisory_xact_lock`, or `SET LOCAL lock_timeout`. See `cratestack-data-integrity`.
 
+**A `find_unique(..).lock(..)` or `.for_update()` fails with `BadRequest` ("holds its lock until the transaction ends")** *(unreleased on main, cratestack#1530)*.
+The locked read ran with `.run(ctx)` on the pool, where the lock would end with the statement; it used to run unlocked. Run it with
+`run_in_tx(tx, &ctx)` inside `db.transaction(async |tx| ..)` (or inside an `@isolation` procedure). The same `BadRequest` ("need a
+row lock") means `.nowait()` / `.skip_locked()` without `.lock(..)`. SQLSTATE `55P03` is `.nowait()` finding the row held: retry
+or use `.skip_locked()`. A `claim()` that fails mentioning `limit` has no `.limit(n)` with `n >= 1`; an empty `claim()` result is
+normal when other workers hold the rows. See `cratestack-data-integrity`.
+
 **A database error's `Display` leaks a value, or you cannot tell a CHECK from a partition miss without matching text** *(since 0.21.0, unreleased on main, a24-context#745)*.
 On releases through 0.23.1, `Display` of a `DatabaseTyped` error prints the server message, which can quote row values *(unreleased on main, cratestack#1515: `Display` / `Debug` no longer print it, only `db_message()` / `detail()` do; a test or alert matching the old text must read `db_message()`)*. Log
 `err.db_sqlstate()`, `db_constraint()`, `db_table()`, `db_column()`, `db_schema()` instead; a partition miss
