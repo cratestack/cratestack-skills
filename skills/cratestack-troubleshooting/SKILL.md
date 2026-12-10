@@ -315,8 +315,19 @@ Add the `part` line to the root; that edit is also what triggers the rebuild.
 
 ## Runtime behaviour that looks like a bug and is not
 
+**`apply_pending` returns `PreconditionFailed` with code `migration_database_ahead`, or `status` shows `MigrationStatus::Ahead`** *(unreleased on main, cratestack#1519)*.
+`cratestack_migrations` holds an id this binary does not ship: a newer build already migrated the database, or an applied
+migration's file was deleted. Nothing was applied; `details.unknown_ids` names the ids. Ship the newer binary or restore the
+file; do not edit the table to make it pass. The `migrate baseline` row (`_baseline` id plus `baseline:` description) is exempt; a `_baseline` id with another description is refused. An exhaustive `match` on
+`MigrationStatus` needs an `Ahead` arm. A second `apply_pending` that seems hung is waiting on the apply lock
+(`MIGRATION_LOCK_KEY`, see `pg_locks` with `locktype = 'advisory'`); there is no timeout.
+
+**A request hangs on `pg_advisory_xact_lock`, or fails `40P01`** *(unreleased on main, cratestack#1516)*. Two transactions took
+advisory locks (or an advisory lock and a row lock) in different orders, or one holder never ended. Take locks before the
+first write in one global order, use `try_advisory_xact_lock`, or `SET LOCAL lock_timeout`. See `cratestack-data-integrity`.
+
 **A database error's `Display` leaks a value, or you cannot tell a CHECK from a partition miss without matching text** *(since 0.21.0, unreleased on main, a24-context#745)*.
-`Display` of a `DatabaseTyped` error prints the server message, which can quote row values. Log
+On releases through 0.23.1, `Display` of a `DatabaseTyped` error prints the server message, which can quote row values *(unreleased on main, cratestack#1515: `Display` / `Debug` no longer print it, only `db_message()` / `detail()` do; a test or alert matching the old text must read `db_message()`)*. Log
 `err.db_sqlstate()`, `db_constraint()`, `db_table()`, `db_column()`, `db_schema()` instead; a partition miss
 is `23514` with a table and no constraint, a named CHECK is `23514` with `db_constraint()` set. On 0.20.6 and
 earlier these accessors do not exist except `db_sqlstate()` / `db_constraint()`, and table, column and schema
@@ -354,6 +365,13 @@ JS `createCborCodec({ maxDepth: n })` (sync on `cbor-node`, async on `cbor-web` 
 You cannot raise it on the `CodecSet` server/client path, in the cbor-seq decoders, the outbox, or in
 Dart. A higher limit needs more stack (256 overflowed a 1 MB stack in a debug build). Otherwise the
 input is malformed or hostile and the refusal is correct.
+
+**A Rust cbor-seq stream that used to decode now fails with `cbor-seq`/`CratestackError::Codec` "nesting too
+deep (maximum depth is 256)" or "unexpected break"** *(unreleased on main, cratestack#1524)*. `CborSeqChunkDecoder`
+now refuses an item nested more than 256 levels and a stray break byte (`0xff` outside an indefinite-length item,
+for example `a1ff00`), as the TypeScript scanner always did; before, it took both as valid items. 256 levels still
+pass. Only already-malformed input changes: find the producer that wrote the stray `0xff` or the deep nesting.
+It is not a limit you can raise. The shared vectors are in `conformance/cbor-seq/`.
 
 **A read returns 404 instead of 403.** Read policy compiles into the `WHERE`
 clause, so a denied `find_unique` returns `Ok(None)` and the handler renders 404.

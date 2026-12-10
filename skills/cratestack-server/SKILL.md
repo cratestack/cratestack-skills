@@ -359,8 +359,12 @@ Before 0.17.1 `details` was always `null`.
 `DatabaseTyped` / `ConflictTyped` error carries SQLSTATE, constraint, table, column and schema. Read them
 with `CratestackError::db_sqlstate()`, `db_constraint()`, `db_table()`, `db_column()`, `db_schema()` and
 `db_message()` (the server's own text); each is `None` for any other variant, including the untyped
-`Database(String)`. **`Display` is unchanged and still prints the server message, which can quote row
-values: log the accessors, not `Display`** (and keep `db_message()` out of such logs). Classify on
+`Database(String)`. **On releases through 0.23.1 `Display` prints the server message, which can quote row
+values: log the accessors, not `Display`** (and keep `db_message()` out of such logs). *(unreleased on main,
+cratestack#1515)* `Display` and `Debug` of `DatabaseTyped` / `DbErrorInfo` no longer print it: `Display` is
+`database: sqlstate 23505, constraint k, table t` (only the parts present) and `Debug` shows `detail` as
+`<redacted>`; the message is reachable only through `db_message()`, `detail()` or `DbErrorInfo::detail`, and
+code that matches on the old `Display` text must switch to `db_message()`. `ConflictTyped` is unchanged. Classify on
 SQLSTATE plus constraint plus table, not on text (`crates/cratestack-pg/tests/db_error_accessors.rs`):
 
 ```rust
@@ -460,6 +464,22 @@ uses `DEFAULT_MAX_DECODE_DEPTH` (128). To choose a limit in your own code:
 configurable in the cbor-seq decoders or the outbox. Raising it needs stack to match: at 256 a debug
 decode into `serde_json::Value` overflowed a 1 MB stack. Do not raise it to make a hostile-looking
 body pass.
+
+**The cbor-seq framers are stricter now** *(unreleased on main, cratestack#1524, refs #1002)*. The framer that
+splits an `application/cbor-seq` body into items has its own fixed limit, **256** levels per item (not the
+128 above, and with no knob). Rust's `CborSeqChunkDecoder::feed_chunk` used to accept an item nested 257
+deep and a stray break (`0xff` that closes no indefinite-length item, e.g. `01ff`, `a1ff00`); it now returns
+`CratestackError::Codec` ("nesting too deep (maximum depth is 256)" or "unexpected break"), as the
+TypeScript scanner already did. 256 nested arrays still frame as one item. `check_depth` shares the stray-break
+refusal for every CBOR body (the full decode already refused it). Behaviour change, but only for input that was
+already malformed. Shared vectors, one JSON file each: `conformance/cbor-seq/` (26), run by
+`crates/cratestack-codec-cbor/tests/cbor_seq_vectors.rs` and
+`packages/cratestack-ts-types/tests/cbor-seq-vectors.test.ts`, each feeding every vector whole, byte by byte
+and split at every offset. **There is no Dart runner yet**: the Dart scanner template
+(`crates/cratestack-client-dart/templates/http_runtime/cbor_item.dart.j2`) has a 256 limit and a stray-break
+check in source, but nothing runs the vectors against it, so do not call the three framers verified-equal. A
+`cargo fuzz` target is in `crates/cratestack-codec-cbor/fuzz/` (nightly, not run in CI, not run by the PR's
+author).
 
 **`Uuid` is accepted as text or 16 bytes under CBOR** *(since 0.19.6, cratestack#1359)*,
 in every request position (model fields, `type` fields, procedure arguments, RPC `{ id }` frames,
@@ -763,6 +783,8 @@ Traps:
    `ServerEnvelope::open_request(&self.inner, body, bind).await` (same for
    `seal_response` / `media_type`). `self.inner.open_request(..)` picks
    `CoseEnvelope`'s inherent typed method and does not type-check (E0308).
+   *(Unreleased on main, cratestack#1527)* A wrapper that does not also forward `seal_response_shared`
+   still works, but seals through the copying path; see below.
 4. **Streams cannot be sealed yet** (ADR 0006 P1). A signed RPC subscription is
    a **sealed `406`** before its handler runs, in `Required` and `Optional` alike,
    **unless the schema marks it `@frames(unsigned)`** *(since
@@ -786,6 +808,31 @@ Traps:
 6. **Responses are re-buffered** to be sealed, up to
    `MAX_RESPONSE_REBUFFER_BYTES` (8 MiB); longer is a sealed `500`. A
    `Router::fallback` handler is **not** protected (no `MatchedPath`).
+   *(Unreleased on main, cratestack#1527, closes #1076.)* The sealed message no longer copies the payload:
+   see "Sealing without copying" below.
+
+### Sealing without copying: `seal_response_shared` *(unreleased on main, cratestack#1527, closes #1076)*
+
+The layer seals a response by calling `ServerEnvelope::seal_response_shared(payload: Bytes, bind, context)`,
+not `seal_response`. It returns `SealedChunks` (`cratestack::envelope_layer::SealedChunks`): `head ‖ payload ‖ tail`
+and a media type, the middle chunk being the handler's own `Bytes`. The layer sends the chunks as one body of
+exact size and **sets `Content-Length` itself** (it used to remove it). **The wire bytes are unchanged**: joined,
+the chunks equal `seal_response`'s output for every algorithm and payload size, so no client changes.
+Source: `crates/cratestack-axum/src/envelope_layer/{server_envelope,sealed_chunks,cose_impl}.rs`; tests
+`crates/cratestack-axum/src/envelope_layer/tests/zero_copy.rs` (the middle chunk's pointer is the handler's
+`Bytes`) and `crates/cratestack-cose/tests/seal_response_parts.rs`.
+
+- **Default method:** calls `seal_response` and wraps the result as one chunk (`From<Sealed> for SealedChunks`).
+  An existing `ServerEnvelope` needs no change.
+- **`CoseEnvelope` overrides it**, over the new `CoseEnvelope::seal_response_parts(&Bytes, &Binding)` which
+  returns `cratestack_cose::SealedParts` (`head()`, `tail()`, `len()`, `to_bytes(payload)`; `to_bytes` is the
+  copy the parts avoid). `Arc<T>` forwards it.
+- **A custom wrapper that forwards only `seal_response`** (the pattern in trap 3 above) falls back to the
+  default, so it keeps **one payload copy** and the same bytes. Do not describe it as broken.
+- **If a wrapper does forward `seal_response_shared`, the layer no longer calls the wrapper's `seal_response`**,
+  so per-response work (audit, metrics) must move into the override or stay on the default.
+- An override must join to exactly what `seal_response` returns (the trait doc says so).
+- Not changed: request opening (already zero-copy), streams (ADR 0006 P1), the 8 MiB re-buffer cap.
 
 ### Signer identity: `CoseAuthProvider` *(since 0.16.0, cratestack#1077)*
 
