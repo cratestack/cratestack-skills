@@ -36,6 +36,10 @@ When this file and `cratestack check` disagree, the checker is right — report 
   fit (`uuid()` on an `Int`), the bare word on a matching field (`@default(now)` on a `DateTime`),
   and `auth()` inside any call (`lower(auth().email)`). Registering `now`, `uuid`, `cuid`,
   `dbgenerated`, `autoincrement` or `auth` is rejected too.
+- *(unreleased on main, after 0.24.0, cratestack#1575, refs #1452)* `@default(uuidv7())` is a fourth builtin, on a `Uuid` or `String` field: `DEFAULT uuidv7()` in Postgres, read
+  back by introspection, filled by the database (the create input omits it as for `uuid()`; no v4 is generated in
+  Rust). Refused unless `datasource db { postgres_min_version = 18 }` (or higher), and refused on a `sqlite`
+  datasource (use `uuid()`). `postgres_min_version` itself: below 16, non-integer or on SQLite → rejected.
 - *(since 0.17.0, cratestack#1234)* a literal `@default` that does not fit its field → rejected
   (`cratestack_core::schema::default_literal::literal_default`). Accepted: `true`/`false` (any
   case) on `Boolean`; an `i64` integer on `Int`/`BigInt`; a finite number on `Float`; a plain
