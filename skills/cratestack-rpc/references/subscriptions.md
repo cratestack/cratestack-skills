@@ -393,9 +393,31 @@ subscription procedure roomMessages(args: RoomArgs): ChatMessage
 - **`Accept` must name the stream, literally**: `application/cbor-seq` or `text/event-stream` (first one listed wins). `*/*`, no `Accept` or two `Accept` headers is a sealed `406`.
 - **The answer**: a `2xx` stream in that type, unsealed, with `Cratestack-Frames: unsigned` and `Cache-Control: no-store`, no `Cratestack-Payload-Type`. Everything else (`403` from `@allow`, `400`, a stream of another type) is **sealed**, so a refusal is never frames. This is the one exception to "a signed request is always answered sealed", and it holds in every mode that accepts a signed request (`Required`, `Optional`, `UnsignedRequestSealedReply`). Tamper, replay, wrong audience, or a signer the principal mapper refuses is the coarse unsigned `401`; an old op contract the unsigned `426`.
 - **Lifetime**: `EnvelopeLayerBuilder::max_signed_stream_life(Duration)` (default `DEFAULT_MAX_SIGNED_STREAM_LIFE`, one hour; `build` refuses zero and anything above `MAX_SIGNED_STREAM_LIFE`, 24 hours, with a `Validation` error naming the cap). At the deadline the stream ends with `err` `unavailable` / `"stream lifetime"`; resubscribe with a **fresh signed open** (nonces are single-use) and jittered backoff, since a relay can forge that frame. The credential's `exp` applies too; the earlier wins. Handlers call `serve_subscription_with(binding, &extensions, open)`; `serve_subscription` delegates to it.
-- **Limits**: refusal detail is lost once sealed; no per-principal cap on concurrent signed streams (use `RateLimitLayer::for_subscriptions`); signed frames are #1020, chained frames #1008 (`@frames(sealed)` / `@frames(chain)` are refused).
+- **Limits**: refusal detail is lost once sealed; no per-principal cap on concurrent signed streams (use `RateLimitLayer::for_subscriptions`); `@frames(sealed)` / `@frames(chain)` are refused. Signed frames exist as a client opt-in instead: see the next section.
 - **Clients** *(part B2)*. **Rust**: `subscribe()` on a client with an envelope seals the open (`POST` of the input's CBOR on RPC, `GET` with the sealed message as its body on REST; `Auto` picks cbor-seq, never a socket); an unmarked subscription, a socket pin, REST on `wasm32` or `@stream` is `EnvelopeError::StreamsUnsupported`; an answer without `Cratestack-Frames: unsigned` exactly once and the requested `Content-Type` is `EnvelopeError::UnsignedFramesRefused`; every `subscribe()` seals anew. **TypeScript**: `subscriptions: { seal: createSealedSubscriptions({ cose, contracts: OP_CONTRACTS }) }` on the **RPC** runtime only (REST is a `CoseFailure` `misuse`); an unmarked subscription or a socket pin is `streams_unsupported`; the same marker check throws `UnsignedFramesRefused`. **Dart**: the generated client never seals, and signs nothing unless the app opts in with `CratestackSubscriptionOptions(sealsSubscriptions: true)` (default `false`: a plain open, no `extra`, no marker check). On, it hands the app's transport `cratestack.frames`, `cratestack.route` and `cratestack.contract` in `request.extra`, refuses a bad answer with `unsigned_frames_refused`, throws `streams_unsupported` (nothing sent or connected) for an unmarked subscription or a socket pin, and reads a non-2xx the transport did not mark `CratestackHttpResponse(opened: true)` as `unsigned_refusal`. TypeScript's sealed `fetch` uses `redirect: "error"` and reports an unsigned refusal as `unsigned_refusal` too; a cross-origin browser needs `Access-Control-Expose-Headers: Cratestack-Frames` from the server's CORS layer. A forged `unavailable` can loop a resubscribe: back off with jitter.
 - MCP is exempt (ADR 0002 D5).
+
+### Signed frames: chain mode *(unreleased on main, after 0.24.0, cratestack#1561, refs #1020)*
+
+Source of truth: ADR 0006 §6 "Subscriptions", `crates/cratestack-axum/src/envelope_layer/signed.rs`, `chain/response.rs`,
+`crates/cratestack-client-rust/src/subscription/chain.rs`, tests `crates/cratestack-axum/src/envelope_layer/tests/signed_subscription_chain*.rs`.
+**Additive; no schema syntax** (`@frames(chain)` stays reserved).
+
+- **The client opts in with `Accept: application/vnd.cratestack.cose-seq+cbor-seq`**, as for a `@stream`, on a signed open (RPC
+  `POST /rpc/subscribe/{op_id}`; REST the sealed `GET`). The answer is `application/cbor-seq` whose items are the frames (`ready`, `next`,
+  `err`, `end` and the 15 s keep-alive `null`), bare, covered by `Tag(48901)` checkpoints, with a **mandatory terminal checkpoint**,
+  under the open's response binding. It works for a subscription marked `@frames(unsigned)` and for an unmarked one (which used to be a
+  sealed `406`). A signed open that does **not** ask for a chain is unchanged: marked streams plain frames, unmarked is a sealed `406`.
+  SSE and `@frames(unsigned)` are untouched. The signed-stream lifetime and principal mapping apply as before.
+- **Sign1 only:** a Mac0 envelope gets the sealed `406`.
+- **Cadence:** the `ready` frame is checkpointed **at once** (a client's open must not wait for the interval); a quiet subscription is
+  checkpointed by the 2 s `StreamCadence` interval, which covers keep-alives (chain items).
+- **Rust client:** with Sign1 and the CBOR codec, `Auto` and `CborSeq` read an **unmarked** subscription as a chain, released per
+  `StreamConsumption`; a marked one keeps plain frames. `Sse` pinned on an unmarked one, a socket pin, REST on `wasm32`, Mac0 or JSON codec
+  is `EnvelopeError::StreamsUnsupported`, nothing sent. Ends only when the terminal checkpoint verified: `StreamIncomplete`, `Unverified`
+  (broken chain), `Unsigned` (downgrade to plain cbor-seq). See `cratestack-clients`, "Signed subscriptions as a chain (Rust)".
+- **TypeScript and Dart do not read this yet**: an unmarked subscription is still `streams_unsupported` there. Do not write client code
+  for it, and do not tell a user a TypeScript or Dart subscription is signed frame by frame.
 
 ## The Rust client
 
