@@ -190,6 +190,37 @@ release is cut, move each item under its release heading.
   `aggregate().group_by([..]).select([..])` with `agg::{count_all, count, sum, avg, min, max}`, `.filter`, `.alias`,
   `.as_text()`, `WideInt`; `.run::<T>()` / `.run_in_tx::<T>(..)` into a `sqlx::FromRow` type. No `HAVING`, no REST / RPC /
   client / SQLite. Owner: `cratestack-data-integrity`.
+- **`insert_if_absent`: targetless and expression-index conflict targets, INSERT-only forms** (cratestack#1443, PR #1532)
+  *(unreleased on main)*. **Additive.** `ConflictTarget::any()` (`ON CONFLICT DO NOTHING`) and
+  `ConflictTarget::expression(&[..])` (Postgres and `cratestack-rusqlite`), `ConflictTarget` is now `#[non_exhaustive]`;
+  `.run_without_returning(&ctx)` / `.run_in_tx_without_returning(&mut tx, &ctx)` and `create_without_returning(input)`
+  (Postgres, for a role with INSERT and no SELECT; refused on `@@emit(created)` / `@@audit` models). `.upsert(..)` refuses
+  the new targets; an expression-index upsert is not implemented. Server-side Rust API only. Owner:
+  `cratestack-data-integrity`, with `cratestack-troubleshooting`.
+- **`tx.set_local(name, value)`** (cratestack#1451 first half, PR #1533) *(unreleased on main, Postgres only)*.
+  **Additive.** `set_config($1, $2, true)` on the transaction's connection; the name is validated (`BadRequest`). The
+  schema-declared `tx.call_fn(..)` is not done. Owner: `cratestack-data-integrity`, with `cratestack-troubleshooting`.
+- **Per-transaction options, savepoint and bounded retry** (cratestack#1444, PR #1534) *(unreleased on main, Postgres
+  only)*. **Additive.** `db.transaction_with(TxOptions, ..)` (`.isolation`, `.read_only`, `.lock_timeout`,
+  `.statement_timeout`, `.expect_isolation`), `tx.savepoint(..)`, `tx.isolation_level()`, `tx.assert_isolation(..)`,
+  `db.transaction_with_retry(options, RetryPolicy, ..)`; also on the `@isolation` handle, where only `.expect_isolation`
+  is accepted. Not done: a typed error variant for a level mismatch (it is `Internal`), a post-commit effect hook, jittered
+  backoff. Nothing added to `cratestack-rusqlite`. Owner: `cratestack-data-integrity`, with `cratestack-troubleshooting`.
+- **`update_many` / `delete_many`: set expressions, bounded batches, null-safe filters** (cratestack#1450, PR #1535)
+  *(unreleased on main)*. **Additive** (one new `FilterOp` variant). `.set_expr(column, ValueExpr)`,
+  `.order_by(..).limit(n)` (Postgres), `field.is_not_distinct_from(v)`, `.where_row_not_distinct_from(values)` (Postgres and
+  SQLite for the filter). The bounded subselect takes no row locks. Not done: `find_unique` row match, SQLite
+  `set_expr` / bound, array binds. Owner: `cratestack-data-integrity`, with `cratestack-troubleshooting`.
+- **`latest_per`, `distinct_on`, `where_latest`, `after_tuple` on `find_many()`** (cratestack#1447 first slice, PR #1537)
+  *(unreleased on main, Postgres only)*. **Additive.** Policy and soft delete apply before the pick; `.run_in_tx(&mut tx)`.
+  Not done: the parent-joined `latest_child` form, `COLLATE "C"`, REST / RPC / clients, SQLite. Owner:
+  `cratestack-data-integrity`.
+- **`@identity` and `@generated("<expr>")` columns** (cratestack#1448 first slice, PR #1538) *(on an open PR when written,
+  in no release)*. **Additive.** `GENERATED ALWAYS | BY DEFAULT AS IDENTITY` and `GENERATED ALWAYS AS (<expr>) STORED`;
+  migrations (Postgres alters in place, `SET EXPRESSION` needs PG 17; SQLite stored columns only), introspection, inputs
+  and every generated client leave the column out. `@identity` was an unknown attribute before. Not done: 16/32-bit
+  integers, array columns, `Json` / `Bytes` checks, the embedded table builder. Owner: `cratestack-schema`, with
+  `cratestack-migrations` and `cratestack-troubleshooting`.
 - **`SubscribeStreamCap`: per-principal cap on concurrent HTTP subscription streams** (cratestack#1424, PR #1520)
   *(unreleased on main)*. **Additive, off by default.** `router.layer(axum::Extension(SubscribeStreamCap::new(n)))`; over the
   cap is `resource_exhausted` (429) before any frame, on SSE and cbor-seq, counted per binding (not added to WebSocket or

@@ -1,6 +1,6 @@
 ---
 name: cratestack-data-integrity
-description: CrateStack's data-integrity surface — idempotency keys, rate limiting, optimistic locking with @version and If-Match, @@audit logging and redaction, @@soft_delete, upsert and conflict targets, batch operations, @isolation, trusted-proxy client IP, @@paged, composite keys, computed fields and multi-tenancy. Load for money-path or compliance-shaped work, or when a question mentions Idempotency-Key, 412, ETag, tombstones, DO UPDATE, audit redaction, X-RateLimit headers, tenant scoping, serializable transactions, IsolatedCratestack, 409 TRANSACTION_ABORTED, row locks (`.lock(Lock::..)`, `for_update`, `skip_locked`, `55P03`), `claim()` queue claims, `tx.now()` and grouped aggregates (`group_by`, `agg::`, `WideInt`).
+description: CrateStack's data-integrity surface — idempotency keys, rate limiting, optimistic locking with @version and If-Match, @@audit logging and redaction, @@soft_delete, upsert and conflict targets, batch operations, @isolation, trusted-proxy client IP, @@paged, composite keys, computed fields and multi-tenancy. Load for money-path or compliance-shaped work, or when a question mentions Idempotency-Key, 412, ETag, tombstones, DO UPDATE, audit redaction, X-RateLimit headers, tenant scoping, serializable transactions, IsolatedCratestack, 409 TRANSACTION_ABORTED, row locks (`.lock(Lock::..)`, `for_update`, `skip_locked`, `55P03`), `claim()` queue claims, `tx.now()`, grouped aggregates (`group_by`, `agg::`, `WideInt`), `transaction_with`, `TxOptions`, `RetryPolicy`, `tx.savepoint`, `tx.set_local`, `ConflictTarget::any`, `run_without_returning`, `set_expr`, `latest_per`, `distinct_on`, `after_tuple`.
 ---
 
 # Data integrity
@@ -386,6 +386,32 @@ Builder: `.on_conflict(ConflictTarget)`, `.without_read_back()`, `.preview_sql()
   `.do_nothing()` when the answer must hold until commit.
 - The embedded delegate has no policy, audit or outbox. Server-side Rust API only: no REST, RPC or client change.
 
+### Targetless, expression-index and INSERT-only shapes *(unreleased on main, cratestack#1532, closes #1443)*
+
+`ConflictTarget` (now `#[non_exhaustive]`: a `match` needs a wildcard arm) gains, for `insert_if_absent` only
+(Postgres and `cratestack-rusqlite`): `ConflictTarget::any()` = `ON CONFLICT DO NOTHING` (a conflict on ANY unique
+index is skipped) and `ConflictTarget::expression(&["member", "sha256(signed_bytes)"])` =
+`ON CONFLICT (member, (sha256(signed_bytes)))`. The expression strings are verbatim SQL from a `&'static` constant,
+never request data. `.where_index(..)` works on the expression form and is a `Validation` error on `any()`; an empty
+expression list is a `Validation` error. Source `crates/cratestack-sql/src/values/conflict_shapes.rs`; tests
+`crates/cratestack-pg/tests/insert_if_absent_shapes.rs`.
+
+- **Neither names a plain column to read back by**, so `.without_read_back()` is required, else a `Validation` error
+  before any write. A conflict is `Existing(None)`.
+- **`.upsert(..)` and `.do_nothing()` refuse both** with a `Validation` error naming `insert_if_absent`. An
+  expression-index upsert is not implemented.
+- **`RETURNING` needs the SELECT privilege**, so the plain `.run(..)` fails for an INSERT-only role even with
+  `.without_read_back()`. Use `.run_without_returning(&ctx)` (a bare `INSERT ... ON CONFLICT DO NOTHING`, returns
+  `bool`: `true` = this call inserted) or `.run_in_tx_without_returning(&mut tx, &ctx)` (returns `RunInTxOutcome<bool>`,
+  the value is `.value`); the `.bind(ctx)` forms drop the `ctx` argument. Any target works. `any()` needs INSERT only; an
+  expression target also needs SELECT on the columns it names (`GRANT SELECT (member, body)`). Postgres only.
+- **`create_without_returning(input)`** (plain and `.bind(ctx)`): a plain `INSERT` with no `RETURNING` for the same
+  role; `.run(&ctx)` returns `()`, `.run_in_tx(&mut tx, &ctx)` returns `RunInTxOutcome<()>`. Create policies and the
+  `Conflict` mapping are as for `.create(..)`. Postgres only.
+- **Both no-`RETURNING` forms refuse a model with `@@emit(created)` or `@@audit`** (`Validation`): both record the
+  inserted row.
+- Server-side Rust API only: no REST, RPC or client change.
+
 ## Batches
 
 Three unrelated things share the word.
@@ -650,6 +676,111 @@ exported from `cratestack`, so `SUM(bigint)` above `i64::MAX` is exact). The bui
 table. An empty `.select` or a duplicate output name is a `Validation` error. **Not there:** `HAVING`, grouping by an
 expression, schema-declared row types, SQLite, REST, RPC and every generated client (the rest of #1446 is open); column
 names are pushed unquoted like the other aggregates.
+
+### Transaction options, savepoints, retry and `set_local` *(unreleased on main, cratestack#1534 and #1533, Postgres only)*
+
+Server-side Rust, on `db.transaction(..)`'s `Tx`; no REST, RPC or client surface; nothing added to `cratestack-rusqlite`
+(`with_connection` gives the `rusqlite::Connection`, which already has `transaction()` and `savepoint()`). Source
+`crates/cratestack-sqlx/src/tx_options.rs`, `tx_savepoint.rs`, `tx_retry.rs`, `set_local.rs`; tests
+`crates/cratestack-pg/tests/tx_options.rs`, `set_local.rs`.
+
+```rust
+use cratestack::{Isolation, RetryPolicy, TxOptions};
+db.transaction_with_retry(
+    TxOptions::new().isolation(Isolation::Serializable).lock_timeout(Duration::from_millis(250)),
+    RetryPolicy::serialization_failures(4),
+    async |tx| {
+        tx.set_local("a24.status_role", "settlement").await?;      // transaction-local, bound parameters
+        tx.savepoint(async |sp| { /* refusable unit */ Ok::<_, CratestackError>(()) }).await.ok();
+        Ok::<_, CratestackError>(())
+    },
+).await?;
+```
+
+- **`db.transaction_with(TxOptions, async |tx| ..)`** (also on the `@isolation` handle). `TxOptions::new()` then
+  `.isolation(level)` (`Isolation` is an alias of `TransactionIsolation`), `.read_only()` (a write fails `25006`),
+  `.lock_timeout(Duration)` (`55P03`), `.statement_timeout(Duration)` (`57014`), `.expect_isolation(level)`. The level and
+  mode are one `SET TRANSACTION` after `BEGIN`; the timeouts are `set_config(.., true)`, reset by `COMMIT` / `ROLLBACK`,
+  so a pooled connection never carries them. Timeouts round up to whole ms, `ZERO` = no limit, over `i32::MAX` ms is
+  `Validation`; `.isolation(a)` with `.expect_isolation(b)`, `a != b`, is `Validation`.
+- **Level assertion:** `.expect_isolation(level)`, `tx.isolation_level()` and `tx.assert_isolation(level)` fail with
+  `CratestackError::Internal` naming both levels (a 500). There is no dedicated variant.
+- **Inside an `@isolation` procedure** `transaction_with` is a savepoint: only `.expect_isolation(..)` is accepted;
+  any other option is an `Internal` error, not a no-op; `transaction_with_retry` with more than one attempt is
+  `Internal` (the procedure has its own retry).
+- **`tx.savepoint(async |sp| ..)`**: `SAVEPOINT`; `RELEASE` on `Ok`; on `Err` `ROLLBACK TO`, the error returned, the
+  outer transaction still usable. It nests. A body that swallows a failed statement and returns `Ok` gets the `25P02`
+  from `RELEASE`. Dropping the future mid-body leaves the savepoint open: roll the transaction back.
+- **`db.transaction_with_retry(options, policy, async |tx| ..)`** re-runs the whole transaction (a `COMMIT` failure
+  included) while the SQLSTATE is in the policy. `RetryPolicy::serialization_failures(n)` = `40001` / `40P01`,
+  `RetryPolicy::on(n, ["55P03", ..])`, `RetryPolicy::none()`; attempts clamp to `1..=10`
+  (`MAX_ATTEMPTS_CEILING`), linear backoff `backoff * attempt` (default 10 ms, `.backoff(Duration)`), no jitter. The
+  SQLSTATE is read from the typed error, never its text (the untyped `Database(String)` is matched for the two classic
+  codes only). **The body runs once per attempt:** keep object-store, HTTP and message sends out of it (before the call
+  or after `Ok`); an outbox row in the database is fine. There is no post-commit hook yet.
+- **`tx.set_local(name, value)`**: `SELECT set_config($1, $2, true)` on the transaction's connection, so a trigger or SQL
+  function reading `current_setting('a24.status_role', true)` sees it; discarded at `COMMIT` / `ROLLBACK`. The name is
+  validated first (ASCII letters, digits, `_`, dot-separated parts, no part starting with a digit, at most 128 chars):
+  anything else is `BadRequest` before a round trip (stricter than Postgres on purpose). The value is text; a bad value
+  for a built-in setting is Postgres' own error. After the transaction a custom setting can read back as `''` not NULL:
+  treat `''` as unset. **Not there:** the schema-declared `tx.call_fn(..)` SQL function call (rest of #1451).
+
+### Bulk writes and null-safe filters *(unreleased on main, cratestack#1535, refs #1450)*
+
+`update_many()` / `delete_many()` keep their write policy, soft-delete scope, `@version`, `@@audit` and `@@emit`. New,
+Postgres (source `crates/cratestack-sqlx/src/query/write/update_many.rs`, `delete_many.rs`, `bulk_bound.rs`,
+`crates/cratestack-sql/src/values/set_expr.rs`; test `crates/cratestack-pg/tests/bulk_writes.rs`):
+
+```rust
+db.item().update_many().where_(item::id().in_([1_i64, 2, 3]))
+    .set_expr(item::attempts(), item::attempts() + 1)
+    .set_expr(item::score(), ValueExpr::greatest([ValueExpr::column(item::score()), ValueExpr::bind(15_i64)]))
+    .run(&ctx).await?;                       // BatchSummary { total, ok, err }
+db.item().delete_many().where_(..).order_by(item::id().asc()).limit(500).run(&ctx).await?;
+```
+
+- **`.set_expr(column, ValueExpr)`**, repeatable, combinable with `.set(input)`: `attempts() + 1`, `attempts() - n`,
+  `ValueExpr::{greatest, least, coalesce}([..])`, `ValueExpr::array_append(array, element)` (scalar element only),
+  leaves `ValueExpr::column(f)` / `ValueExpr::bind(v)`. Literals are binds; the right side reads the pre-update row; a
+  column set twice is a `Validation` error; `@version` still bumps.
+- **`.order_by(..).limit(n)`** on both: `WHERE pk IN (SELECT pk FROM t WHERE <filters> AND <policy> ORDER BY .. LIMIT n)`.
+  An ordering without a limit, or `n < 1`, is `Validation`; a filter is still required. **No row locks**: two concurrent
+  bounded writers can pick the same rows; use `claim()` when they must not.
+- **Null-safe equality (Postgres and SQLite):** `field.is_not_distinct_from(v)` (`IS NOT DISTINCT FROM`, SQLite `IS`),
+  `FilterOp::IsNotDistinctFrom`, `FilterExpr::row_not_distinct_from(sql_values)` and
+  `.where_row_not_distinct_from(values)` on the bulk builders. `field.eq(SqlValue::NullString)` matches nothing;
+  `is_not_distinct_from(SqlValue::NullString)` matches NULLs. Not on `find_unique`.
+- **Not there:** `set_expr` / `.order_by` / `.limit` on the SQLite delegates, `col = ANY($1)` with array binds, and any
+  REST, RPC or client form (rest of #1450).
+
+### `latest_per`, `distinct_on`, `where_latest`, `after_tuple` *(unreleased on main, cratestack#1537, refs #1447; Postgres only)*
+
+On `db.<model>().find_many()` (and `.bind(ctx).find_many()`), run with `.run_in_tx(&mut tx)` to share the caller's
+snapshot. Source `crates/cratestack-sqlx/src/query/read/shaped_find_many.rs`, `shaped_run.rs`; test
+`crates/cratestack-pg/tests/relation_reads.rs`:
+
+```rust
+db.shape_transition().bind(ctx).find_many()
+    .latest_per(t::subjectId(), t::seq())                     // newest row per subject
+    .where_latest(t::status().eq("pending").into())           // filter over the winners
+    .run_in_tx(&mut tx).await?;
+db.shape_transition().bind(ctx).find_many()
+    .after_tuple([t::stamp().column_name(), t::id().column_name()],
+                 [stamp.into_sql_value(), id.into_sql_value()], SortDirection::Asc)  // (stamp, id) > ($1, $2)
+    .limit(50).run().await?;
+```
+
+- `.latest_per(parent, by)`: largest `by`, ties by primary key descending. `.distinct_on([cols])` + `.order_by(..)`: first row
+  per group, rows ordered by `cols`. The first of `latest_per` / `distinct_on` / `after_tuple` switches to
+  `ShapedFindMany` (`ScopedShapedFindMany`); `.shaped()` does it explicitly.
+- The read policy and soft-delete scope are in the `WHERE`, before `DISTINCT ON`: a hidden or tombstoned newer row never
+  shadows the winner. `.where_(..)` picks the competing rows; `.where_latest(..)` filters the winners and needs
+  `latest_per` / `distinct_on` first (else `Validation`).
+- `.after_tuple(cols, values, direction)`: one row-value bound, `<` for `Desc`; ordered by the columns unless
+  `.order_by(..)`. Column/value count mismatch or a `NULL` value is `Validation`.
+- A `.lock(..)` / `.for_update()` before the switch is refused (`BadRequest`) when built or run.
+- Already there, not new: anti-join is `FilterExpr::relation_none(..)`; `= ANY(array)` is `FieldRef::in_(..)`.
+- **Not there:** the parent-joined `latest_child(..)` form, `COLLATE "C"`, REST / RPC / clients, SQLite (rest of #1447).
 
 ## Trusted proxy and client IP
 
