@@ -366,6 +366,13 @@ You cannot raise it on the `CodecSet` server/client path, in the cbor-seq decode
 Dart. A higher limit needs more stack (256 overflowed a 1 MB stack in a debug build). Otherwise the
 input is malformed or hostile and the refusal is correct.
 
+**A Rust cbor-seq stream that used to decode now fails with `cbor-seq`/`CratestackError::Codec` "nesting too
+deep (maximum depth is 256)" or "unexpected break"** *(unreleased on main, cratestack#1524)*. `CborSeqChunkDecoder`
+now refuses an item nested more than 256 levels and a stray break byte (`0xff` outside an indefinite-length item,
+for example `a1ff00`), as the TypeScript scanner always did; before, it took both as valid items. 256 levels still
+pass. Only already-malformed input changes: find the producer that wrote the stray `0xff` or the deep nesting.
+It is not a limit you can raise. The shared vectors are in `conformance/cbor-seq/`.
+
 **A read returns 404 instead of 403.** Read policy compiles into the `WHERE`
 clause, so a denied `find_unique` returns `Ok(None)` and the handler renders 404.
 A denied list read returns fewer rows with no error at all. Distinguishing denial
