@@ -25,6 +25,7 @@ When this file and `cratestack check` disagree, the checker is right — report 
 | `@no_share` / `@@no_share` | bare | *(unreleased)* A marker that `cratestack contract shape` shows, and nothing else: **it changes no byte of any body for now**, and is no check, policy or validator. **It moves the schema's own digest (`SCHEMA_SHA256`), like any schema edit, with identical SQL:** an existing embedded store is refused by `bootstrap`, and `bootstrap_or_reset` empties it; servers log a mismatch for clients built earlier. Not the op contract digest. `@computed` fields refuse it for now (put `@@no_share` on the model or `@no_share` on the procedure). `@no_share` on a field or relation of a `model`, `type` or `mixin`, and on a procedure (list or not); `@@no_share` on a `model`. Refused on `view` / `auth` fields, on a `query`, with arguments, and beside `@server_only`. Never moves the op contract digest. `@share` / `@@share` are refused for now. |
 | `@rename(from = "<old_column>")` | exactly `from = "…"`, double quotes | Migration marker, read only by `cratestack migrate` — see `cratestack-migrations`. The value is the old SQL column name (a camelCase name is snake-cased first). *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*: any other form (`@rename(from: "x")`, `@rename("x")`, `@rename()`, bare `@rename`, text after its `)`) is refused, and so are a second `@rename` on the field and a `@rename` on a field of a `view`, `type` or `auth` block or on a relation field. On 0.14.0 each of those checked as `schema OK` and the migrator read no marker: the next migration dropped the column and added a new one, losing its data. |
 | `@length` `@range` `@regex` `@email` `@uri` `@iso4217` | see below | Validators. |
+| `@items(max: N)` | `max` required | *(unreleased)* A list field's item limit; see Validators below. |
 
 ### Mutual exclusions and position rules
 
@@ -115,10 +116,10 @@ an error naming the attribute, the kind and the whole list, with "did you mean" 
 
 | Declaration | Accepts |
 | --- | --- |
-| `model` | `@id`, `@unique`, `@default(…)`, `@relation(…)`, `@computed`, `@readonly`, `@server_only`, `@version`, `@identity` *(unreleased)*, `@generated(…)` *(unreleased)*, `@pii`, `@sensitive`, `@db_enforce`, `@email`, `@uri`, `@iso4217`, `@length(…)`, `@range(…)`, `@regex(…)`, `@no_share` *(unreleased)*, `@rename(from = "…")` |
+| `model` | `@id`, `@unique`, `@default(…)`, `@relation(…)`, `@computed`, `@readonly`, `@server_only`, `@version`, `@identity` *(unreleased)*, `@generated(…)` *(unreleased)*, `@pii`, `@sensitive`, `@db_enforce`, `@email`, `@uri`, `@iso4217`, `@length(…)`, `@range(…)`, `@regex(…)`, `@items(max: N)` *(unreleased)*, `@no_share` *(unreleased)*, `@rename(from = "…")` |
 | `view` | `@id`, `@server_only`, `@from(Model.field)` |
 | `mixin` | what a `model` accepts except `@id` and `@computed` |
-| `type` | `@computed`, `@no_share` *(unreleased)*, `@length(…)`, `@range(…)`, `@regex(…)`, `@email`, `@uri`, `@iso4217` |
+| `type` | `@computed`, `@no_share` *(unreleased)*, `@length(…)`, `@items(max: N)` *(unreleased)*, `@range(…)`, `@regex(…)`, `@email`, `@uri`, `@iso4217` |
 | `auth` | none |
 
 Each name is shape-checked too: the no-argument names refuse an argument list;
@@ -149,6 +150,7 @@ field position rejects them.
 | Attribute | Arguments | Valid on | Notes |
 | --- | --- | --- | --- |
 | `@length(min: N, max: N)` | both optional, non-negative | `String`, `Bytes` | `min <= max` enforced. `@db_enforce`-eligible. |
+| `@items(max: N)` | `max` only, a whole number 1 to 4294967295 *(unreleased)* | list fields (`T[]`) of a `model` (Postgres array column), `mixin` or `type` | At most `N` items; `N` passes and `N + 1` is a `422` naming the field by its path (`args.lines[1].notes`), before `@allow`, REST, RPC and MCP, at any depth. Counted before any item is checked. **Refused by `cratestack check`:** `min` or any other argument, `0`, a negative or fractional number, a number past `u32::MAX`, a repeated `max`, a second `@items` on the field, no argument, a field that is not a list, a to-many relation, a `type` no client input reaches, `@db_enforce` beside it alone (no SQL form). `@length` on a list is refused and names `@items(max: n)`. Not in the MCP tool schema (no `maxItems`), and it changes no contract digest. **It does move the schema's own digest (`SCHEMA_SHA256`), like any schema edit:** an existing embedded store is refused by `bootstrap`, and `bootstrap_or_reset` empties it. |
 | `@range(min: N, max: N)` | both optional, signed | `Int`, `Decimal`, and `BigInt` *(since 0.15.4; bounds parse as `i64`)* | `min <= max` enforced. `@db_enforce`-eligible. |
 | `@regex("pattern")` | one quoted string | `String` | **Never a `CHECK`: `@db_enforce` skips it** (only `@range`, `@length`, `@iso4217` are eligible). **Compiled at parse time** — an invalid regex fails `cratestack check`. The argument is a `.cstack` string literal, so escape backslashes: `@regex("^\\+[0-9]+$")` is the regex `^\+[0-9]+$`. A bare `"\d"` is a schema error (write `"\\d"`); `[+]` needs no escaping. *(Unescaping since the cratestack#1314 fix; older releases passed the text through raw.)* |
 | `@email` | bare | `String` | Not `@db_enforce`-eligible: application-only. |
@@ -159,7 +161,7 @@ field position rejects them.
 `model` fields and a validator on a `type`, `mixin`, `view` or `auth` field was accepted and
 not checked. *(since 0.15.4)* a `type` field takes the whole family with the same scalar rules
 as a model field (`@length` on `String` / `Bytes`, `@range` on `Int` / `BigInt` / `Decimal`, the
-others on `String`); a validator on a `view` or `auth` field, or on a list field, is refused.
+others on `String`); a validator on a `view` or `auth` field, or on a list field, is refused. The one attribute that is for a list is `@items(max: N)` *(unreleased)*.
 
 **Where they run.** In generated `validate()` impls on the Create/Update inputs, and on the
 **embedded** backend nothing calls those automatically. *(since 0.15.4)* the macros also

@@ -185,6 +185,12 @@ field used to validate nothing; now it runs on every procedure argument that is 
 that `type`, before `@allow`. The server was accepting invalid input, so fix the caller; if
 the rule was never meant, delete the attribute. The message never echoes the value.
 
+**`@length` on a list field is refused, naming `@items`** *(unreleased, breaking)*. A model `String[] @length(…)` used to pass `check` and build in a client crate (a server crate failed to compile); it is an error now. `@length` counts the
+characters of a `String` or the bytes of a `Bytes`. To cap how many items a list holds write
+`@items(max: n)` (`n` of 1 or more; there is no `min`). A request whose list is over the limit
+answers `422` `VALIDATION_ERROR` (REST) or `invalid_argument` (RPC) naming a path like
+`args.lines[1].notes`, before `@allow`; exactly `n` items pass. A model field has no way to limit each text of its list; in a `type` take a list of a `type` whose text carries `@length`. Adding `@items` moves `SCHEMA_SHA256`: `bootstrap` refuses an older embedded store and `bootstrap_or_reset` empties it.
+
 **A TypeScript client throws `TypeError` naming a `BigInt` field** *(since 0.15.4)*. Revival
 accepts only a canonical decimal string inside `i64`; a JSON number at a `BigInt` key means
 a server built before `BigInt` whose value may already be rounded. Regenerate every client
