@@ -102,14 +102,11 @@ and still lists the rule under `unanalysed`.
 
 In a schema with `transport rpc packed` *(unreleased)* `check` asks every operation whose answer
 holds a list to say `@share` or `@no_share`, and names all that do not. The generators
-(`generate-dart`, `generate-typescript`, `generate-wiremock`) and the `include_*_schema!`
-macros refuse such a schema with "packed is not served by this version yet"; `check`,
-`contract` and `print-ir` read it.
+(`generate-dart`, `generate-typescript`, `generate-wiremock`, and the library's `generate_package` of each) and the
+`include_*_schema!` macros refuse such a schema with "packed is not served by this version yet"; `check`,
+`contract`, `diff`, `print-ir`, `migrate` and `studio` read it and go on working.
 
-`line` is 1-based; `start`/`end` are byte offsets. **`check` reports every independent error of a run**
-*(unreleased)*, in both modes: `diagnostics` holds one entry for each (the packed answers of a
-schema that switches packed on are asked of all operations at once). An error that stops the parse
-or the load stands alone, as before. The LSP also reports several independent errors at once.
+`line` is 1-based; `start`/`end` are byte offsets. **`check` reports more than the first error** *(unreleased)*, in both modes: `diagnostics` holds one entry for each independent declaration that fails (each model, for one) and the first of the procedures, as the LSP shows them. The packed answers of a schema that switches packed on are the exception to "the first of the procedures": every operation that lacks one is named. An error that stops the parse or the load stands alone, as before.
 `file` is per-diagnostic: the file the error is in, which for a multi-file schema *(since
 0.19.0)* can be a part or an import rather than the top-level `schema`.
 
