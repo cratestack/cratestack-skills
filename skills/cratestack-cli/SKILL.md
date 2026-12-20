@@ -100,10 +100,16 @@ before the step fails:
 with the macros' message naming the term, at the attribute's file and line (exit 1); `contract ops` does not refuse it
 and still lists the rule under `unanalysed`.
 
-`line` is 1-based; `start`/`end` are byte offsets. **`check` reports the first error
-only**, in both modes, so `diagnostics` holds at most one entry: fix it and run again
-(`crates/cratestack-cli/src/cli_support.rs` builds the array from one `SchemaError`;
-`load_schema` keeps the first). The LSP is what reports several independent errors at once.
+In a schema with `transport rpc packed` *(unreleased)* `check` asks every operation whose answer
+holds a list to say `@share` or `@no_share`, and names all that do not. The generators
+(`generate-dart`, `generate-typescript`, `generate-wiremock`) and the `include_*_schema!`
+macros refuse such a schema with "packed is not served by this version yet"; `check`,
+`contract` and `print-ir` read it.
+
+`line` is 1-based; `start`/`end` are byte offsets. **`check` reports every independent error of a run**
+*(unreleased)*, in both modes: `diagnostics` holds one entry for each (the packed answers of a
+schema that switches packed on are asked of all operations at once). An error that stops the parse
+or the load stands alone, as before. The LSP also reports several independent errors at once.
 `file` is per-diagnostic: the file the error is in, which for a multi-file schema *(since
 0.19.0)* can be a part or an import rather than the top-level `schema`.
 

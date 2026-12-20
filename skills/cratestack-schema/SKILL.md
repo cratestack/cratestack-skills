@@ -38,7 +38,7 @@ type <Name> { fields }              // a plain struct: procedure args, results, 
 enum <Name> { VARIANTS }            // one bare identifier per line
 extension rate_limit | pgvector | postgis | webtransport | websocket { }  // webtransport: since 0.17.1; websocket: since 0.18.0, cratestack#1268; see cratestack-rpc
 mcp { expose = [tools, resources] } // at most once; see cratestack-mcp (since 0.13.0)
-transport rest | rpc                // at most once; default rest
+transport rest | rpc [packed] [cbor_only]  // at most once; default rest; options in any order, each once (unreleased: `packed`; `cbor_only` is rpc only)
 procedure <name>(a: T): R           // attribute lines follow, no braces
 mutation procedure <name>(a: T): R
 subscription procedure <name>(a: T): Item  // since 0.18.0, cratestack#1268; see cratestack-rpc
@@ -211,6 +211,7 @@ Note the has-many side carries `@relation` too. That is mandatory.
 | `@version` | Optimistic locking. Required `Int` (or `BigInt` *(since 0.15.4)*), at most one, never the PK. |
 | `@identity` / `@identity(by_default)` / `@generated("<expr>")` | *(unreleased on main, cratestack#1538, refs #1448)* Database-filled columns: `GENERATED ALWAYS` or `BY DEFAULT AS IDENTITY` on a required `Int` / `BigInt`, `GENERATED ALWAYS AS (<expr>) STORED` on a scalar column. Never in create or update inputs (any transport, any client); still read and filterable. Not beside each other, `@default`, `@computed`, `@relation`, `@version`, nor `@generated` beside `@id`. Model and mixin fields only. Postgres writes and alters the clause (`SET EXPRESSION` needs PG 17); SQLite writes stored columns only. Details in [references/attributes.md](references/attributes.md). |
 | `@computed` / `@computed(params: T?)` | Resolver-backed response field. |
+| `@share` / `@@share` | *(unreleased)* The other answer: `@share` on a procedure, `@@share` on a model (not a field). Equal values may show; no effect on any request until packed is served; moves `SCHEMA_SHA256` like any edit. With `transport rpc packed`, every operation whose answer holds a list must say `@share` or `@no_share` (`check` names all that do not). See [references/attributes.md](references/attributes.md). |
 | `@no_share` / `@@no_share` | *(unreleased)* A marker shown by `cratestack contract shape`, on a field, relation or procedure, and on a model with `@@`. **It changes no byte of any body for now**; it moves no op contract digest, but it does move `SCHEMA_SHA256` like any schema edit (`bootstrap` refuses an older embedded store, `bootstrap_or_reset` empties it). See [references/attributes.md](references/attributes.md). |
 | `@length` `@range` `@regex` `@email` `@uri` `@iso4217` | Validators — see [references/attributes.md](references/attributes.md). On a `type` field too *(since 0.15.4)*, where they run on procedure arguments. |
 | `@items(max: n)` | *(unreleased)* Limits how many items a **list** field holds (`labels String[]`, `lines Line[]`; `n` is 1 or more, no `min`). Over the limit is a `422` naming the field by its path, before `@allow`, on REST, RPC and MCP. `@length` is not for lists and is refused with a pointer here. See [references/attributes.md](references/attributes.md). |
