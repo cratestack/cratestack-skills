@@ -189,7 +189,7 @@ the rule was never meant, delete the attribute. The message never echoes the val
 characters of a `String` or the bytes of a `Bytes`. To cap how many items a list holds write
 `@items(max: n)` (`n` of 1 or more; there is no `min`). A request whose list is over the limit
 answers `422` `VALIDATION_ERROR` (REST) or `invalid_argument` (RPC) naming a path like
-`args.lines[1].notes`, before `@allow`; exactly `n` items pass.
+`args.lines[1].notes`, before `@allow`; exactly `n` items pass. A model field has no way to limit each text of its list; in a `type` take a list of a `type` whose text carries `@length`. Adding `@items` moves `SCHEMA_SHA256`: `bootstrap` refuses an older embedded store and `bootstrap_or_reset` empties it.
 
 **A TypeScript client throws `TypeError` naming a `BigInt` field** *(since 0.15.4)*. Revival
 accepts only a canonical decimal string inside `i64`; a JSON number at a `BigInt` key means
