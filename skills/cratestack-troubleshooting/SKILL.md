@@ -295,9 +295,8 @@ release through 0.14.0 these compiled and the attribute did nothing.
 Message text is checked against the assertions in `crates/cratestack-parser/tests/multi_file_*.rs`
 and `src/tests_single_source_directives.rs`; paths are shown relative to the root file's
 directory unless noted. If the text differs from what `check` prints, source wins. Structural checks (M1-M16 and every file's syntax) stop at
-the first error. Validation errors after them are collected from every file, but only the LSP
-shows them together: `cratestack check` and the macros report the first one
-(`load_schema` keeps the first of `load_schema_diagnostics`' errors). Errors
+the first error. Validation errors after them are collected from every file: `cratestack check` *(unreleased)* and the LSP
+show them together (one for each independent declaration, and the first of the procedures); the macros report the first one. Errors
 involving two files name both in the text and carry a related location (`related` in `check
 --format json`, `relatedInformation` in the LSP).
 
