@@ -211,6 +211,7 @@ Note the has-many side carries `@relation` too. That is mandatory.
 | `@version` | Optimistic locking. Required `Int` (or `BigInt` *(since 0.15.4)*), at most one, never the PK. |
 | `@identity` / `@identity(by_default)` / `@generated("<expr>")` | *(unreleased on main, cratestack#1538, refs #1448)* Database-filled columns: `GENERATED ALWAYS` or `BY DEFAULT AS IDENTITY` on a required `Int` / `BigInt`, `GENERATED ALWAYS AS (<expr>) STORED` on a scalar column. Never in create or update inputs (any transport, any client); still read and filterable. Not beside each other, `@default`, `@computed`, `@relation`, `@version`, nor `@generated` beside `@id`. Model and mixin fields only. Postgres writes and alters the clause (`SET EXPRESSION` needs PG 17); SQLite writes stored columns only. Details in [references/attributes.md](references/attributes.md). |
 | `@computed` / `@computed(params: T?)` | Resolver-backed response field. |
+| `@no_share` / `@@no_share` | *(unreleased)* A marker shown by `cratestack contract shape`, on a field, relation or procedure, and on a model with `@@`. **It changes no byte of any body for now**; it moves no op contract digest, but it does move `SCHEMA_SHA256` like any schema edit (`bootstrap` refuses an older embedded store, `bootstrap_or_reset` empties it). See [references/attributes.md](references/attributes.md). |
 | `@length` `@range` `@regex` `@email` `@uri` `@iso4217` | Validators — see [references/attributes.md](references/attributes.md). On a `type` field too *(since 0.15.4)*, where they run on procedure arguments. |
 | `@items(max: n)` | *(unreleased)* Limits how many items a **list** field holds (`labels String[]`, `lines Line[]`; `n` is 1 or more, no `min`). Over the limit is a `422` naming the field by its path, before `@allow`, on REST, RPC and MCP. `@length` is not for lists and is refused with a pointer here. See [references/attributes.md](references/attributes.md). |
 | `@@allow("action", expr)` / `@@deny(…)` | Model policy. Actions: `list`, `detail`, `read`, `create`, `update`, `delete`, `all`. Write it exactly so, either quote, the line ending at its `)`: on 0.14.0 any other spelling or action was **silently skipped**; now it is refused *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*. See `cratestack-policy-auth`. |
@@ -248,10 +249,10 @@ takes only what its kind lists, each in its one exact spelling:
 
 | Declaration | Accepts |
 | --- | --- |
-| `model` | `@id` `@unique` `@default(…)` `@relation(…)` `@computed` `@readonly` `@server_only` `@version` `@identity` `@generated(…)` `@pii` `@sensitive` `@db_enforce` `@email` `@uri` `@iso4217` `@length(…)` `@items(max: n)` *(unreleased)* `@range(…)` `@regex(…)` `@rename(from = "…")` `@map("…")` *(since 0.20.1, cratestack#1375)* |
+| `model` | `@id` `@unique` `@default(…)` `@relation(…)` `@computed` `@readonly` `@server_only` `@version` `@identity` `@generated(…)` `@pii` `@sensitive` `@db_enforce` `@email` `@uri` `@iso4217` `@length(…)` `@items(max: n)` *(unreleased)* `@range(…)` `@regex(…)` `@no_share` *(unreleased)* `@rename(from = "…")` `@map("…")` *(since 0.20.1, cratestack#1375)* |
 | `view` | `@id` `@server_only` `@from(Model.field)` |
 | `mixin` | a model's list without `@id` and `@computed` |
-| `type` | `@computed` `@length(…)` `@items(max: n)` *(unreleased)* `@range(…)` `@regex(…)` `@email` `@uri` `@iso4217` |
+| `type` | `@computed` `@no_share` *(unreleased)* `@length(…)` `@items(max: n)` *(unreleased)* `@range(…)` `@regex(…)` `@email` `@uri` `@iso4217` |
 | `auth` | none |
 
 Anything else is an error naming the attribute, the kind and this list. A name that was
