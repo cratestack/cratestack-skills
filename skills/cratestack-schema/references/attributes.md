@@ -22,6 +22,7 @@ When this file and `cratestack check` disagree, the checker is right — report 
 | `@computed` | bare or `@computed(params: T?)` | `type` and `model` only. Once per field. **Cannot combine with any other field attribute.** The `?` on `params` is mandatory; `T` must be a declared `type` block. |
 | `@from(Model.field)` | `Model.field`: two identifiers and one dot | View fields only. Provenance documentation that **no generator reads**, so it changes nothing. *(since 0.15.4)* it must name a model and a field the schema declares (the error lists the candidates); through 0.15.3 it was checked by nothing. |
 | `@db_enforce` | bare | Promotes a validator on the same field to a real Postgres `CHECK`, but **only `@range`, `@length` and `@iso4217` are eligible** (ADR 0004; `crates/cratestack-migrate/src/convert/checks.rs`). `@regex`, `@email` and `@uri` have no SQL form and run in the application only: beside an eligible validator they are skipped without a word (`cratestack check` says `schema OK`, `migrate diff` emits no constraint for them), so a `@regex` is never a database constraint. `@db_enforce()` is refused *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*. *(since 0.15.4)* a `model` or `mixin` field with `@db_enforce` and none of those three is an error (`@email @db_enforce` emitted no constraint), and it is refused on a `type` field (no table). Through 0.15.3 nothing checked that a validator was present. |
+| `@no_share` / `@@no_share` | bare | *(unreleased)* Change the **wire shape** that `cratestack contract shape` prints (an `apart` node) and nothing else: **no effect on any body until packed bodies are served**, no check, policy or validator. `@no_share` on a field or relation of a `model`, `type` or `mixin`, and on a procedure (list or not); `@@no_share` on a `model`. Refused on `view` / `auth` fields, on a `query`, with arguments, and beside `@server_only`. Never moves the op contract digest. `@share` / `@@share` are refused for now. |
 | `@rename(from = "<old_column>")` | exactly `from = "…"`, double quotes | Migration marker, read only by `cratestack migrate` — see `cratestack-migrations`. The value is the old SQL column name (a camelCase name is snake-cased first). *(since 0.14.1, GHSA-69g4-xvcm-vm2j)*: any other form (`@rename(from: "x")`, `@rename("x")`, `@rename()`, bare `@rename`, text after its `)`) is refused, and so are a second `@rename` on the field and a `@rename` on a field of a `view`, `type` or `auth` block or on a relation field. On 0.14.0 each of those checked as `schema OK` and the migrator read no marker: the next migration dropped the column and added a new one, losing its data. |
 | `@length` `@range` `@regex` `@email` `@uri` `@iso4217` | see below | Validators. |
 
@@ -114,10 +115,10 @@ an error naming the attribute, the kind and the whole list, with "did you mean" 
 
 | Declaration | Accepts |
 | --- | --- |
-| `model` | `@id`, `@unique`, `@default(…)`, `@relation(…)`, `@computed`, `@readonly`, `@server_only`, `@version`, `@identity` *(unreleased)*, `@generated(…)` *(unreleased)*, `@pii`, `@sensitive`, `@db_enforce`, `@email`, `@uri`, `@iso4217`, `@length(…)`, `@range(…)`, `@regex(…)`, `@rename(from = "…")` |
+| `model` | `@id`, `@unique`, `@default(…)`, `@relation(…)`, `@computed`, `@readonly`, `@server_only`, `@version`, `@identity` *(unreleased)*, `@generated(…)` *(unreleased)*, `@pii`, `@sensitive`, `@db_enforce`, `@email`, `@uri`, `@iso4217`, `@length(…)`, `@range(…)`, `@regex(…)`, `@no_share` *(unreleased)*, `@rename(from = "…")` |
 | `view` | `@id`, `@server_only`, `@from(Model.field)` |
 | `mixin` | what a `model` accepts except `@id` and `@computed` |
-| `type` | `@computed`, `@length(…)`, `@range(…)`, `@regex(…)`, `@email`, `@uri`, `@iso4217` |
+| `type` | `@computed`, `@no_share` *(unreleased)*, `@length(…)`, `@range(…)`, `@regex(…)`, `@email`, `@uri`, `@iso4217` |
 | `auth` | none |
 
 Each name is shape-checked too: the no-argument names refuse an argument list;
