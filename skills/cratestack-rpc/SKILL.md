@@ -119,6 +119,25 @@ maps a batch frame's `aborted` to 409, and `@cratestack/link-batch` does the
 same). `@isolation` makes each **frame** of `/rpc/batch` one transaction at its
 level; it does not make the batch atomic.
 
+## Packed bodies *(unreleased)*
+
+`transport rpc packed` (and `transport rest packed`) serves `application/vnd.cratestack.packed` beside the other
+encodings: values by position, no names. `Cratestack-Contract` names the shape in 11 characters (the first 8 bytes of
+the wire-shape digest, not the op contract digest that compact keys use). The router needs no extra code.
+
+```rust
+// Rust client only (`crates/cratestack-api/tests/packed_rpc.rs`)
+let client = cratestack_schema::client::Client::with_packed(runtime, CompactStart::Always);
+```
+
+- `CompactStart::Always` against a server without packed is a `415`, and the client does not try again. Release servers first.
+- Every op whose answer holds a list must say `@share` or `@no_share`; `cratestack check` names those that do not.
+- After you add the word, run `cratestack contract lock` again: the lock then records the shapes.
+- Not packed: `@stream`, subscriptions, `/rpc/batch`, sealed (`cose`) calls, errors, and models with a composite key.
+- Refusals are CBOR: `400` header or body, `426` unknown shape, `415` op without a packed form, `406` nothing in
+  `Accept`, `413` too large, `422` a value the contract does not allow. The reason is only in the server's log.
+- The Dart and TypeScript generators accept the schema and do not send packed.
+
 ## Batch semantics
 
 | | |

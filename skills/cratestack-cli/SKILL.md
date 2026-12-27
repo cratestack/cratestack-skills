@@ -101,10 +101,9 @@ with the macros' message naming the term, at the attribute's file and line (exit
 and still lists the rule under `unanalysed`.
 
 In a schema with `transport rpc packed` *(unreleased)* `check` asks every operation whose answer
-holds a list to say `@share` or `@no_share`, and names all that do not. The generators
-(`generate-dart`, `generate-typescript`, `generate-wiremock`, and the library's `generate_package` of each) and the
-`include_*_schema!` macros refuse such a schema with "packed is not served by this version yet"; `check`,
-`contract`, `diff`, `print-ir`, `migrate` and `studio` read it and go on working.
+holds a list to say `@share` or `@no_share`, and names all that do not. `contract lock` then records the wire
+shape of each operation too, so run it again after you add `packed`; `contract check` fails until you do. The Dart
+and TypeScript generators write the same client as without the word: only the Rust client speaks packed.
 
 `line` is 1-based; `start`/`end` are byte offsets. **`check` reports more than the first error** *(unreleased)*, in both modes: `diagnostics` holds one entry for each independent declaration that fails (each model, for one) and the first of the procedures, as the LSP shows them. The packed answers of a schema that switches packed on are the exception to "the first of the procedures": every operation that lacks one is named. An error that stops the parse or the load stands alone, as before.
 `file` is per-diagnostic: the file the error is in, which for a multi-file schema *(since
